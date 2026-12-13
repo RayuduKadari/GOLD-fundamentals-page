@@ -90,6 +90,48 @@ class TestParsersAndSentiment(unittest.TestCase):
         self.assertEqual(cal["nextEvent"]["category"], "Inflation")
         self.assertEqual(cal["events"][1]["category"], "Fed / Rates")
 
+    def test_parse_official_us_gov_calendar_parsers(self) -> None:
+        import datetime as dt
+
+        now = dt.datetime(2026, 12, 13, 12, 0, tzinfo=dt.timezone.utc)
+        fomc_html = """
+        2027 FOMC Meetings
+        <div class="row fomc-meeting">
+          <div class="fomc-meeting__month"><strong>January</strong></div>
+          <div class="fomc-meeting__date">26-27</div>
+        </div>
+        <div class="row fomc-meeting">
+          <div class="fomc-meeting__month"><strong>March</strong></div>
+          <div class="fomc-meeting__date">16-17*</div>
+        </div>
+        """
+        fomc = fundamentals.parse_fomc_calendar_html(fomc_html, now_utc=now)
+        self.assertEqual(len(fomc), 2)
+        self.assertEqual(fomc[0]["title"], "FOMC Rate Decision & Statement")
+        self.assertEqual(fomc[1]["title"], "FOMC Rate Decision & SEP Dot Plot")
+
+        bea_html = """
+        <tr class="scheduled-releases-type-press">
+          <td class="scheduled-date"><div class="release-date">December 23</div><small class="text-muted">8:30 AM</small></td>
+          <td class="release-title">Personal Income and Outlays, November 2026</td>
+        </tr>
+        """
+        bea = fundamentals.parse_bea_schedule_html(bea_html, now_utc=now)
+        self.assertEqual(len(bea), 1)
+        self.assertEqual(bea[0]["title"], "US Core PCE & Personal Income (BEA)")
+        self.assertEqual(bea[0]["impact"], "High")
+
+        census_html = """
+        <tr>
+          <td><a href="/retail">Advance Monthly Sales for Retail and Food Services</a></td>
+          <td sorttable_customkey="202701150830">January 15, 2027</td>
+        </tr>
+        """
+        census = fundamentals.parse_census_calendar_html(census_html)
+        self.assertEqual(len(census), 1)
+        self.assertEqual(census[0]["title"], "US Advance Retail Sales (Census)")
+        self.assertEqual(census[0]["impact"], "High")
+
     def test_headline_sentiment_scoring(self) -> None:
         score_bull, label_bull = fundamentals.score_headline_sentiment(
             "Gold rallies to record high on Fed rate cut bets and safe-haven demand"
