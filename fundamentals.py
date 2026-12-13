@@ -21,6 +21,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 USER_AGENT = (
@@ -552,13 +553,267 @@ def parse_economic_calendar(
     }
 
 
+def _et_to_utc(year: int, month: int, day: int, hour: int, minute: int) -> dt.datetime:
+    """Convert US Eastern Time wall-clock timestamp to UTC."""
+    try:
+        tz = ZoneInfo("America/New_York")
+        return dt.datetime(year, month, day, hour, minute, tzinfo=tz).astimezone(dt.timezone.utc)
+    except ZoneInfoNotFoundError:
+        # Fallback when tzdata is absent on minimal Windows installs: approximate US DST (Mar-Nov = EDT -4, else EST -5)
+        offset_hours = -4 if 3 < month < 11 else -5
+        tz = dt.timezone(dt.timedelta(hours=offset_hours))
+        return dt.datetime(year, month, day, hour, minute, tzinfo=tz).astimezone(dt.timezone.utc)
+
+
+_MONTH_MAP = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+
+def parse_fomc_calendar_html(html_text: str, now_utc: dt.datetime | None = None) -> list[dict[str, Any]]:
+    """Parse official Federal Reserve FOMC meeting decision dates (2:00 PM ET)."""
+    now = now_utc or dt.datetime.now(dt.timezone.utc)
+    events: list[dict[str, Any]] = []
+    # Split into year sections starting with "YYYY FOMC Meetings"
+    sections = re.split(r"(?=\b20\d{2}\s+FOMC Meetings\b)", html_text)
+    for sec in sections:
+        ym = re.match(r"(20\d{2})\s+FOMC Meetings", sec)
+        if not ym:
+            continue
+        year = int(ym.group(1))
+        if year < now.year - 1 or year > now.year + 2:
+            continue
+        rows = re.findall(
+            r"fomc-meeting__month[^>]*>\s*<strong>([^<]+)</strong>.*?fomc-meeting__date[^>]*>([^<]+)<",
+            sec,
+            re.S | re.I,
+        )
+        for month_raw, date_raw in rows:
+            month_parts = [p.strip().lower() for p in month_raw.replace("-", "/").split("/") if p.strip()]
+            if not month_parts:
+                continue
+            has_sep = "*" in date_raw
+            nums = [int(n) for n in re.findall(r"\d+", date_raw)]
+            if not nums:
+                continue
+            decision_day = nums[-1]
+            decision_month_name = month_parts[-1]
+            month_num = _MONTH_MAP.get(decision_month_name)
+            if not month_num:
+                continue
+            try:
+                ts_utc = _et_to_utc(year, month_num, decision_day, 14, 0)
+            except ValueError:
+                continue
+            title = "FOMC Rate Decision & SEP Dot Plot" if has_sep else "FOMC Rate Decision & Statement"
+            events.append(
+                {
+                    "title": title,
+                    "country": "USD",
+                    "impact": "High",
+                    "forecast": "—",
+                    "previous": "—",
+                    "date": ts_utc.isoformat(),
+                }
+            )
+    return events
+
+
+def parse_bea_schedule_html(html_text: str, now_utc: dt.datetime | None = None) -> list[dict[str, Any]]:
+    """Parse official US BEA release schedule (GDP, PCE Personal Income & Outlays, Trade)."""
+    now = now_utc or dt.datetime.now(dt.timezone.utc)
+    events: list[dict[str, Any]] = []
+    rows = re.findall(r"<tr[^>]*scheduled-releases-type-press[^>]*>(.*?)</tr>", html_text, re.S | re.I)
+
+    cur_year = now.year
+    prev_month: int | None = None
+    for row in rows:
+        dm = re.search(r"release-date[^>]*>([^<]+)<", row, re.I)
+        tm = re.search(r"<small[^>]*>([^<]+)</small>", row, re.I)
+        ttl_m = re.search(r"release-title[^>]*>(.*?)</td>", row, re.S | re.I)
+        if not dm or not ttl_m:
+            continue
+        date_str = dm.group(1).strip()
+        m_parts = re.match(r"([A-Za-z]+)\s+(\d{1,2})", date_str)
+        if not m_parts:
+            continue
+        month_num = _MONTH_MAP.get(m_parts.group(1).lower())
+        day_num = int(m_parts.group(2))
+        if not month_num:
+            continue
+        if prev_month is not None and month_num < prev_month:
+            cur_year += 1
+        elif prev_month is None and month_num < now.month - 1:
+            cur_year += 1
+        prev_month = month_num
+
+        raw_title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", ttl_m.group(1))).strip()
+        lower = raw_title.lower()
+        if "personal income and outlays" in lower:
+            short_title = "US Core PCE & Personal Income (BEA)"
+            impact = "High"
+        elif "gross domestic product" in lower or lower.startswith("gdp"):
+            short_title = f"US {raw_title.split(',')[0].strip()} (BEA)"
+            impact = "High"
+        elif "international trade" in lower:
+            short_title = "US International Trade Balance (BEA)"
+            impact = "Medium"
+        else:
+            continue
+
+        hour, minute = 8, 30
+        if tm:
+            t_match = re.match(r"(\d{1,2}):(\d{2})\s*(AM|PM)", tm.group(1).strip(), re.I)
+            if t_match:
+                h = int(t_match.group(1))
+                minute = int(t_match.group(2))
+                ampm = t_match.group(3).upper()
+                if ampm == "PM" and h != 12:
+                    h += 12
+                elif ampm == "AM" and h == 12:
+                    h = 0
+                hour = h
+
+        try:
+            ts_utc = _et_to_utc(cur_year, month_num, day_num, hour, minute)
+        except ValueError:
+            continue
+        events.append(
+            {
+                "title": short_title,
+                "country": "USD",
+                "impact": impact,
+                "forecast": "—",
+                "previous": "—",
+                "date": ts_utc.isoformat(),
+            }
+        )
+    return events
+
+
+def parse_census_calendar_html(html_text: str) -> list[dict[str, Any]]:
+    """Parse official US Census Bureau Economic Indicator release calendar."""
+    events: list[dict[str, Any]] = []
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html_text, re.S | re.I)
+    for row in rows:
+        key_m = re.search(r"sorttable_customkey=[\"'](\d{12})[\"']", row, re.I)
+        if not key_m:
+            continue
+        key = key_m.group(1)
+        year, month, day = int(key[0:4]), int(key[4:6]), int(key[6:8])
+        hour, minute = int(key[8:10]), int(key[10:12])
+        a_m = re.search(r"<a[^>]*>(.*?)</a>", row, re.S | re.I)
+        if not a_m:
+            continue
+        raw_title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", a_m.group(1))).strip()
+        lower = raw_title.lower()
+        if "retail and food services" in lower:
+            short_title = "US Advance Retail Sales (Census)"
+            impact = "High"
+        elif "durable goods" in lower:
+            short_title = "US Durable Goods Orders (Census)"
+            impact = "High"
+        elif "new residential construction" in lower:
+            short_title = "US Housing Starts & Building Permits (Census)"
+            impact = "Medium"
+        elif "new residential sales" in lower:
+            short_title = "US New Home Sales (Census)"
+            impact = "Medium"
+        else:
+            continue
+        try:
+            ts_utc = _et_to_utc(year, month, day, hour, minute)
+        except ValueError:
+            continue
+        events.append(
+            {
+                "title": short_title,
+                "country": "USD",
+                "impact": impact,
+                "forecast": "—",
+                "previous": "—",
+                "date": ts_utc.isoformat(),
+            }
+        )
+    return events
+
+
+def fetch_official_us_macro_calendar(now_utc: dt.datetime | None = None) -> dict[str, Any]:
+    """Cloud-safe fallback aggregating official Fed FOMC, US BEA, and US Census calendars."""
+    now = now_utc or dt.datetime.now(dt.timezone.utc)
+    raw_events: list[dict[str, Any]] = []
+    sources: list[str] = []
+
+    try:
+        fed_html = _http_get_text("https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", timeout=8.0)
+        fed_events = parse_fomc_calendar_html(fed_html, now_utc=now)
+        if fed_events:
+            raw_events.extend(fed_events)
+            sources.append("Fed")
+    except Exception:  # noqa: BLE001
+        pass
+
+    try:
+        bea_html = _http_get_text("https://www.bea.gov/news/schedule", timeout=8.0)
+        bea_events = parse_bea_schedule_html(bea_html, now_utc=now)
+        if bea_events:
+            raw_events.extend(bea_events)
+            sources.append("BEA")
+    except Exception:  # noqa: BLE001
+        pass
+
+    try:
+        census_html = _http_get_text("https://www.census.gov/economic-indicators/calendar-listview.html", timeout=8.0)
+        census_events = parse_census_calendar_html(census_html)
+        if census_events:
+            raw_events.extend(census_events)
+            sources.append("Census")
+    except Exception:  # noqa: BLE001
+        pass
+
+    if not raw_events:
+        raise RuntimeError("Official US macro calendar sources unavailable")
+
+    window_start = now - dt.timedelta(days=2)
+    window_end = now + dt.timedelta(days=60)
+    windowed: list[dict[str, Any]] = []
+    for ev in raw_events:
+        try:
+            ts = dt.datetime.fromisoformat(ev["date"].replace("Z", "+00:00")).astimezone(dt.timezone.utc)
+        except ValueError:
+            continue
+        if window_start <= ts <= window_end:
+            windowed.append(ev)
+
+    cal = parse_economic_calendar(windowed, now_utc=now)
+    cal["source"] = f"US Gov Schedule ({' / '.join(sources)})"
+    return cal
+
+
 def fetch_economic_calendar() -> dict[str, Any]:
-    """Fetch this week's live USD economic calendar for Gold catalysts."""
-    url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
-    raw = _http_get_json(url, timeout=8.0)
-    if not isinstance(raw, list):
-        raise RuntimeError("Unexpected economic calendar response format")
-    return parse_economic_calendar(raw)
+    """Fetch live USD economic calendar with cloud-safe official US Gov fallback."""
+    try:
+        url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+        raw = _http_get_json(url, timeout=6.0)
+        if isinstance(raw, list) and raw:
+            parsed = parse_economic_calendar(raw)
+            if parsed.get("events"):
+                return parsed
+    except Exception:  # noqa: BLE001
+        pass
+
+    return fetch_official_us_macro_calendar()
 
 
 def fetch_cftc_gold_cot() -> dict[str, Any]:
@@ -1120,7 +1375,7 @@ class DashboardDataManager:
             data = self._collect_all(
                 refresh_treasury_cot=not self._treasury_cot_cache or (now - self._treasury_cot_ts) > 900,
                 refresh_bls=not self._bls_cache or (now - self._bls_ts) > 43200,
-                refresh_calendar=not self._calendar_cache or (now - self._calendar_ts) > 1800,
+                refresh_calendar=not self._calendar_cache or (now - self._calendar_ts) > 7200,
             )
             self._cache = data
             self._last_fetch_ts = time.time()
