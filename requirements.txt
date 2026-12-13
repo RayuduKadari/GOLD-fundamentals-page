@@ -1,0 +1,1 @@
+# Zero external packages required; this project uses Python's standard library only.

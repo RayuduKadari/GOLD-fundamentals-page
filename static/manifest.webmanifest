@@ -1,0 +1,17 @@
+{
+  "name": "Gold Fundamental Terminal (XAU/USD)",
+  "short_name": "Gold Terminal",
+  "description": "Live XAU/USD fundamental dashboard refreshing every 60 seconds with composite macro bias scoring.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

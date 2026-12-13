@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Gold Terminal" />
+  <title>XAU/USD Gold Fundamental Dashboard</title>
+  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & 1-Minute Auto-Refresh Control Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">Au</div>
+        <div>
+          <h1>GOLD FUNDAMENTAL TERMINAL</h1>
+          <p class="subtitle">Live XAU/USD Macro, Real Yields, DXY, COT Positioning &amp; Composite Synthesis</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="status-pill" id="statusPill">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">CONNECTING</span>
+        </div>
+
+        <div class="refresh-timer" title="Auto-refreshes every 60 seconds">
+          <div class="timer-meta">
+            <span class="timer-label">Next Sync</span>
+            <span class="timer-countdown" id="countdownText">60s</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="countdownBar"></div>
+          </div>
+        </div>
+
+        <button class="btn btn-secondary" id="toggleAutoBtn" type="button">Pause Auto</button>
+        <button class="btn btn-gold" id="refreshNowBtn" type="button">Refresh Now</button>
+      </div>
+    </header>
+
+    <div class="meta-strip">
+      <span>Last Update: <strong id="lastUpdated">—</strong></span>
+      <span>Fetch Latency: <strong id="fetchLatency">—</strong></span>
+      <span>Active Pillars: <strong id="coverageText">—</strong></span>
+      <span id="feedWarningBadge" class="warning-badge hidden"></span>
+    </div>
+
+    <!-- Hero Row: Spot Gold + Composite Fundamental Synthesis -->
+    <section class="hero-grid">
+      <article class="card gold-hero-card">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">SPOT &amp; FUTURES</span>
+            <h2>Gold (XAU / USD)</h2>
+          </div>
+          <span class="source-tag" id="spotSource">—</span>
+        </div>
+
+        <div class="spot-row">
+          <div class="spot-price-block">
+            <div class="spot-price" id="spotPrice">$—</div>
+            <div class="spot-change" id="spotChange">—</div>
+            <div class="spot-bbo" id="spotBbo">Bid — · Ask — · Spread —</div>
+          </div>
+          <div class="spot-chart-wrap" id="goldMainChart"></div>
+        </div>
+
+        <div class="mini-kpi-grid">
+          <div class="mini-kpi">
+            <span class="label">COMEX Futures (GC=F)</span>
+            <span class="val" id="futuresPrice">—</span>
+          </div>
+          <div class="mini-kpi">
+            <span class="label">EFP Basis (Fut - Spot)</span>
+            <span class="val" id="efpBasis">—</span>
+          </div>
+          <div class="mini-kpi">
+            <span class="label">Silver Spot (XAG/USD)</span>
+            <span class="val" id="silverPrice">—</span>
+          </div>
+          <div class="mini-kpi">
+            <span class="label">Gold / Silver Ratio</span>
+            <span class="val" id="goldSilverRatio">—</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card summary-hero-card">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">COMPOSITE FUNDAMENTAL SUMMATION</span>
+            <h2>Macro Bias &amp; Score</h2>
+          </div>
+          <span class="bias-pill neutral" id="compositeBiasPill">NEUTRAL</span>
+        </div>
+
+        <div class="summary-body">
+          <div class="gauge-wrap" id="compositeGauge"></div>
+          <div class="summary-details">
+            <div class="tally-row">
+              <span class="tally bull" id="bullCount">0 Bullish</span>
+              <span class="tally neut" id="neutCount">0 Neutral</span>
+              <span class="tally bear" id="bearCount">0 Bearish</span>
+            </div>
+            <p class="narrative" id="summaryNarrative">
+              Gathering live fundamental data across real yields, dollar index, inflation, volatility, ETFs, COT positioning, and news sentiment...
+            </p>
+            <div class="summation-chips" id="summationChips"></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Weighted Fundamental Scorecard (All Pillars) -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <span class="eyebrow">FUNDAMENTAL PILLARS</span>
+          <h2>Weighted Driver Breakdown</h2>
+        </div>
+        <span class="helper-text">Each pillar is scored from -100 (Bearish Gold) to +100 (Bullish Gold)</span>
+      </div>
+      <div class="drivers-grid" id="driversGrid"></div>
+    </section>
+
+    <!-- Cross-Asset & US Macro Row -->
+    <section class="two-col-grid">
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">INTERMARKET DRIVERS (1M LIVE)</span>
+            <h2>Cross-Asset Watchlist</h2>
+          </div>
+          <span class="source-tag">Yahoo Finance</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Asset</th>
+                <th>Price</th>
+                <th>Change</th>
+                <th>5D Trend</th>
+              </tr>
+            </thead>
+            <tbody id="crossAssetBody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card">
+          <div class="card-header">
+          <div>
+            <span class="eyebrow">RATES, REAL YIELDS &amp; INFLATION</span>
+            <h2>US Macro Regime (Treasury &amp; BLS)</h2>
+          </div>
+          <span class="source-tag">US Treasury / BLS</span>
+        </div>
+        <div class="macro-grid" id="macroGrid"></div>
+      </article>
+    </section>
+
+    <!-- COT Positioning & News Sentiment Row -->
+    <section class="two-col-grid">
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">CFTC COMMITMENTS OF TRADERS</span>
+            <h2>COMEX Gold Positioning</h2>
+          </div>
+          <span class="source-tag" id="cotDateTag">Weekly</span>
+        </div>
+        <div id="cotContent" class="cot-content">
+          <p class="empty-msg">Loading CFTC positioning...</p>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">LIVE CATALYSTS &amp; SENTIMENT</span>
+            <h2>Gold &amp; Macro News Feed</h2>
+          </div>
+          <span class="source-tag" id="newsToneBadge">Sentiment: —</span>
+        </div>
+        <div class="news-list" id="newsList">
+          <p class="empty-msg">Loading latest headlines...</p>
+        </div>
+      </article>
+    </section>
+
+    <!-- 1-Minute Sync History Strip -->
+    <section class="card sync-log-card">
+      <div class="card-header">
+        <div>
+          <span class="eyebrow">1-MINUTE AUTO-REFRESH STREAM</span>
+          <h2>Live Sync Log</h2>
+        </div>
+        <span class="source-tag" id="syncCountTag">0 ticks</span>
+      </div>
+      <div class="sync-log-list" id="syncLogList">
+        <p class="empty-msg">Waiting for first live sync...</p>
+      </div>
+    </section>
+
+    <!-- Feed Diagnostics -->
+    <section class="card diagnostics-card hidden" id="diagnosticsCard">
+      <div class="card-header">
+        <div>
+          <span class="eyebrow">FEED DIAGNOSTICS</span>
+          <h2>Partial Feed Notices</h2>
+        </div>
+      </div>
+      <ul class="error-list" id="errorList"></ul>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
