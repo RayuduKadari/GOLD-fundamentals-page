@@ -233,6 +233,35 @@ class TestFundamentalScoring(unittest.TestCase):
         self.assertEqual(summary["compositeScore"], 0.0)
         self.assertEqual(summary["coverageCount"], 0)
 
+    def test_intraday_pulse_divergence_and_pivots(self) -> None:
+        payload = {
+            "goldHeadline": {
+                "spotPrice": 3750.0,
+                "spotChangePct": 0.85,
+                "efpBasis": 10.0,
+                "series": [],
+            },
+            "markets": {
+                "GC=F": {"dayHigh": 3770.0, "dayLow": 3730.0, "prevClose": 3740.0},
+                "DX-Y.NYB": {"price": 105.2, "changePct": 0.45},
+                "^TNX": {"price": 4.55, "changePct": 0.50},
+                "TIP": {"price": 105.0, "changePct": -0.20},
+                "^VIX": {"price": 20.0, "changePct": 2.0},
+                "^GSPC": {"price": 6000.0, "changePct": -0.4},
+                "GLD": {"price": 340.0, "changePct": 0.8},
+                "GDX": {"price": 78.0, "changePct": 1.2},
+            },
+        }
+        intra = fundamentals.compute_intraday_snapshot(payload)
+        self.assertEqual(intra["divergence"]["status"], "Bullish Absorption")
+        self.assertEqual(intra["divergence"]["tone"], "bull")
+        # Spot-adjusted dayHigh = 3760, dayLow = 3720, prevClose = 3730 -> rangePct = (3750-3720)/40 = 75.0
+        self.assertEqual(intra["levels"]["dayHigh"], 3760.0)
+        self.assertEqual(intra["levels"]["dayLow"], 3720.0)
+        self.assertEqual(intra["levels"]["rangePct"], 75.0)
+        self.assertEqual(intra["levels"]["pivot"], 3736.67)
+        self.assertEqual(len(intra["drivers"]), 4)
+
 
 class TestLocalHttpServer(unittest.TestCase):
     def test_routes_and_security(self) -> None:
