@@ -35,6 +35,61 @@ class TestParsersAndSentiment(unittest.TestCase):
         self.assertEqual(parsed["value"], 312.0)
         self.assertEqual(parsed["yoyPct"], 4.0)
 
+    def test_parse_bls_html_table_handles_missing_month_and_exact_yoy(self) -> None:
+        html = """
+        <TABLE id="table0" class="regular-data">
+        <TR><TH scope="row">2025</TH>
+          <TD>310.0</TD><TD>311.0</TD><TD>312.0</TD><TD>313.0</TD><TD>314.0</TD><TD>315.0</TD>
+          <TD>316.0</TD><TD>317.0</TD><TD>318.0</TD><TD>-(X)</TD><TD>320.0</TD><TD>321.0</TD>
+        </TR>
+        <TR><TH scope="row">2026</TH>
+          <TD>322.0</TD><TD>323.0</TD><TD>324.0</TD><TD>325.0</TD><TD>326.0</TD><TD>327.0</TD>
+          <TD>328.0</TD><TD>329.0</TD><TD>330.0</TD><TD>331.0</TD><TD>332.8</TD><TD>&nbsp;</TD>
+        </TR>
+        </TABLE>
+        """
+        parsed = fundamentals.parse_bls_html_table(html)
+        self.assertEqual(parsed["date"], "2026-11")
+        self.assertEqual(parsed["value"], 332.8)
+        # Exact calendar YoY compares 2026-11 (332.8) vs 2025-11 (320.0) = +4.00%
+        self.assertEqual(parsed["yoyPct"], 4.0)
+
+    def test_parse_economic_calendar_filters_usd_and_classifies_catalysts(self) -> None:
+        import datetime as dt
+
+        raw = [
+            {
+                "title": "Core CPI m/m",
+                "country": "USD",
+                "date": "2026-12-15T08:30:00-05:00",
+                "impact": "High",
+                "forecast": "0.3%",
+                "previous": "0.2%",
+            },
+            {
+                "title": "ECB Press Conference",
+                "country": "EUR",
+                "date": "2026-12-15T09:00:00-05:00",
+                "impact": "High",
+            },
+            {
+                "title": "FOMC Statement",
+                "country": "USD",
+                "date": "2026-12-16T14:00:00-05:00",
+                "impact": "High",
+                "forecast": "",
+                "previous": "",
+            },
+        ]
+        now = dt.datetime(2026, 12, 13, 12, 0, tzinfo=dt.timezone.utc)
+        cal = fundamentals.parse_economic_calendar(raw, now_utc=now)
+        self.assertEqual(len(cal["events"]), 2)
+        self.assertEqual(cal["upcomingCount"], 2)
+        self.assertEqual(cal["highImpactCount"], 2)
+        self.assertEqual(cal["nextEvent"]["title"], "Core CPI m/m")
+        self.assertEqual(cal["nextEvent"]["category"], "Inflation")
+        self.assertEqual(cal["events"][1]["category"], "Fed / Rates")
+
     def test_headline_sentiment_scoring(self) -> None:
         score_bull, label_bull = fundamentals.score_headline_sentiment(
             "Gold rallies to record high on Fed rate cut bets and safe-haven demand"
@@ -152,13 +207,14 @@ class TestLocalHttpServer(unittest.TestCase):
             "summary": {"compositeScore": 15.0, "compositeBias": "Bullish", "signals": []},
         }
 
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=3) as resp:
+            with opener.open(f"http://127.0.0.1:{port}/api/health", timeout=3) as resp:
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(health["status"], "ok")
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3) as resp:
+            with opener.open(f"http://127.0.0.1:{port}/", timeout=3) as resp:
                 self.assertEqual(resp.status, 200)
                 html = resp.read().decode("utf-8")
                 self.assertIn("GOLD FUNDAMENTAL TERMINAL", html)
@@ -168,23 +224,23 @@ class TestLocalHttpServer(unittest.TestCase):
                 "get_dashboard_data",
                 return_value=sample_payload,
             ):
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/dashboard?force=1", timeout=3) as resp:
+                with opener.open(f"http://127.0.0.1:{port}/api/dashboard?force=1", timeout=3) as resp:
                     self.assertEqual(resp.status, 200)
                     body = json.loads(resp.read().decode("utf-8"))
                     self.assertEqual(body["goldHeadline"]["spotPrice"], 3731.42)
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/static/manifest.webmanifest", timeout=3) as resp:
+            with opener.open(f"http://127.0.0.1:{port}/static/manifest.webmanifest", timeout=3) as resp:
                 self.assertEqual(resp.status, 200)
                 self.assertIn("application/manifest+json", resp.headers.get("Content-Type", ""))
                 manifest = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(manifest["display"], "standalone")
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/static/icon.svg", timeout=3) as resp:
+            with opener.open(f"http://127.0.0.1:{port}/static/icon.svg", timeout=3) as resp:
                 self.assertEqual(resp.status, 200)
                 self.assertIn("image/svg+xml", resp.headers.get("Content-Type", ""))
 
             with self.assertRaises(urllib.error.HTTPError) as ctx:
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/static/../server.py", timeout=3)
+                opener.open(f"http://127.0.0.1:{port}/static/../server.py", timeout=3)
             self.assertIn(ctx.exception.code, (403, 404))
             ctx.exception.close()
         finally:

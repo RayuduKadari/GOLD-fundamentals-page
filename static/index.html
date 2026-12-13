@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0b0e14" />
+  <meta name="theme-color" content="#0b0e14" id="themeColorMeta" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Gold Terminal" />
@@ -43,18 +43,45 @@
 
         <button class="btn btn-secondary" id="toggleAutoBtn" type="button">Pause Auto</button>
         <button class="btn btn-gold" id="refreshNowBtn" type="button">Refresh Now</button>
+
+        <div class="utility-btns">
+          <button class="btn btn-icon" id="copyBriefBtn" type="button" title="Copy formatted Daily Gold Brief">Copy Brief</button>
+          <button class="btn btn-icon" id="exportCsvBtn" type="button" title="Download CSV snapshot">Export CSV</button>
+          <button class="btn btn-icon" id="themeToggleBtn" type="button" title="Toggle Dark / Light Theme" aria-label="Toggle Dark or Light Theme">Light</button>
+        </div>
       </div>
     </header>
+
+    <!-- Active Alert Notification Banner -->
+    <div class="alert-banner hidden" id="alertBanner" role="alert">
+      <div class="alert-banner-body">
+        <span class="alert-banner-tag">ALERT TRIGGERED</span>
+        <span id="alertBannerText"></span>
+      </div>
+      <button class="btn btn-secondary btn-xs" id="dismissAlertBtn" type="button">Dismiss</button>
+    </div>
 
     <div class="meta-strip">
       <span>Last Update: <strong id="lastUpdated">—</strong></span>
       <span>Fetch Latency: <strong id="fetchLatency">—</strong></span>
       <span>Active Pillars: <strong id="coverageText">—</strong></span>
+      <span id="customWeightBadge" class="custom-badge hidden">Custom Weights Active</span>
       <span id="feedWarningBadge" class="warning-badge hidden"></span>
     </div>
 
+    <!-- Mobile & Tablet Compact Section Tabs -->
+    <nav class="mobile-tabs" id="mobileTabs" aria-label="Dashboard Sections">
+      <button class="mob-tab active" data-section="all" type="button">All</button>
+      <button class="mob-tab" data-section="overview" type="button">Overview</button>
+      <button class="mob-tab" data-section="pillars" type="button">Pillars</button>
+      <button class="mob-tab" data-section="calendar" type="button">Calendar</button>
+      <button class="mob-tab" data-section="lab" type="button">Strategy Lab</button>
+      <button class="mob-tab" data-section="markets" type="button">Markets</button>
+      <button class="mob-tab" data-section="news" type="button">News &amp; COT</button>
+    </nav>
+
     <!-- Hero Row: Spot Gold + Composite Fundamental Synthesis -->
-    <section class="hero-grid">
+    <section class="hero-grid dash-section" data-section-group="overview">
       <article class="card gold-hero-card">
         <div class="card-header">
           <div>
@@ -120,7 +147,7 @@
     </section>
 
     <!-- Weighted Fundamental Scorecard (All Pillars) -->
-    <section class="card">
+    <section class="card dash-section" data-section-group="pillars">
       <div class="card-header">
         <div>
           <span class="eyebrow">FUNDAMENTAL PILLARS</span>
@@ -131,8 +158,132 @@
       <div class="drivers-grid" id="driversGrid"></div>
     </section>
 
-    <!-- Cross-Asset & US Macro Row -->
+    <!-- High-Impact Economic Calendar + Interactive Strategy Lab -->
     <section class="two-col-grid">
+      <article class="card dash-section" data-section-group="calendar">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">US MACRO CATALYSTS (USD)</span>
+            <h2>Gold Economic Calendar</h2>
+          </div>
+          <span class="countdown-pill" id="nextCatalystPill">Next: —</span>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-group" id="calFilterGroup">
+            <button class="chip-btn active" data-cal-filter="all" type="button">All USD</button>
+            <button class="chip-btn" data-cal-filter="high" type="button">High Impact</button>
+            <button class="chip-btn" data-cal-filter="upcoming" type="button">Upcoming</button>
+          </div>
+          <span class="source-tag" id="calSourceTag">Weekly</span>
+        </div>
+
+        <div class="calendar-list" id="calendarList">
+          <p class="empty-msg">Loading weekly USD macro events...</p>
+        </div>
+      </article>
+
+      <article class="card dash-section" data-section-group="lab">
+        <div class="card-header">
+          <div>
+            <span class="eyebrow">INTERACTIVE STRATEGY LAB</span>
+            <h2>Weights, What-If Simulator &amp; Alerts</h2>
+          </div>
+          <span class="source-tag" id="alertsActiveBadge">Alerts Off</span>
+        </div>
+
+        <div class="lab-tabs" role="tablist">
+          <button class="lab-tab active" data-lab-tab="weights" type="button" role="tab">Custom Weights</button>
+          <button class="lab-tab" data-lab-tab="simulator" type="button" role="tab">What-If Simulator</button>
+          <button class="lab-tab" data-lab-tab="alerts" type="button" role="tab">Price &amp; Score Alerts</button>
+        </div>
+
+        <!-- Tab 1: Custom Pillar Weights -->
+        <div class="lab-panel" id="labPanelWeights">
+          <div class="preset-row">
+            <button class="chip-btn" data-weight-preset="default" type="button">Balanced</button>
+            <button class="chip-btn" data-weight-preset="rates_usd" type="button">Rates &amp; USD</button>
+            <button class="chip-btn" data-weight-preset="inflation_haven" type="button">Inflation &amp; Haven</button>
+            <button class="chip-btn" data-weight-preset="equal" type="button">Equal</button>
+          </div>
+          <div class="sliders-list" id="weightSlidersList">
+            <p class="empty-msg">Waiting for live pillars to configure weights...</p>
+          </div>
+        </div>
+
+        <!-- Tab 2: What-If Macro Simulator -->
+        <div class="lab-panel hidden" id="labPanelSimulator">
+          <div class="sim-score-banner">
+            <div class="sim-metric">
+              <span class="label">Live Score</span>
+              <strong id="simLiveScore">—</strong>
+            </div>
+            <div class="sim-arrow">&rarr;</div>
+            <div class="sim-metric">
+              <span class="label">Simulated Score</span>
+              <strong id="simResultScore">—</strong>
+            </div>
+            <div class="sim-metric">
+              <span class="label">Delta</span>
+              <strong id="simDeltaScore">—</strong>
+            </div>
+            <span class="bias-pill neutral" id="simBiasPill">NEUTRAL</span>
+          </div>
+
+          <div class="sliders-list" id="simSlidersList"></div>
+
+          <div class="lab-actions">
+            <button class="btn btn-secondary btn-xs" id="simSyncLiveBtn" type="button">Reset to Live Readings</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Price & Score Alerts -->
+        <div class="lab-panel hidden" id="labPanelAlerts">
+          <div class="alerts-grid">
+            <label class="field">
+              <span>Gold Spot Above ($)</span>
+              <input type="number" step="0.5" id="alertSpotAbove" placeholder="e.g. 3800" />
+            </label>
+            <label class="field">
+              <span>Gold Spot Below ($)</span>
+              <input type="number" step="0.5" id="alertSpotBelow" placeholder="e.g. 3650" />
+            </label>
+            <label class="field">
+              <span>Composite Score &ge;</span>
+              <input type="number" step="1" min="-100" max="100" id="alertScoreAbove" placeholder="e.g. 25" />
+            </label>
+            <label class="field">
+              <span>Composite Score &le;</span>
+              <input type="number" step="1" min="-100" max="100" id="alertScoreBelow" placeholder="e.g. -25" />
+            </label>
+          </div>
+
+          <div class="alert-toggles">
+            <label class="check-row">
+              <input type="checkbox" id="alertSoundToggle" checked />
+              <span>Play subtle audio chime when triggered</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="alertBrowserNotifToggle" />
+              <span>Enable browser push notifications</span>
+            </label>
+          </div>
+
+          <div class="lab-actions">
+            <button class="btn btn-gold btn-xs" id="saveAlertsBtn" type="button">Save Alerts</button>
+            <button class="btn btn-secondary btn-xs" id="testAlertBtn" type="button">Test Alert</button>
+            <button class="btn btn-secondary btn-xs" id="clearAlertsBtn" type="button">Clear All</button>
+          </div>
+
+          <div class="alert-history" id="alertHistoryBox">
+            <p class="empty-msg">No alerts triggered in this session yet.</p>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Cross-Asset & US Macro Row -->
+    <section class="two-col-grid dash-section" data-section-group="markets">
       <article class="card">
         <div class="card-header">
           <div>
@@ -157,7 +308,7 @@
       </article>
 
       <article class="card">
-          <div class="card-header">
+        <div class="card-header">
           <div>
             <span class="eyebrow">RATES, REAL YIELDS &amp; INFLATION</span>
             <h2>US Macro Regime (Treasury &amp; BLS)</h2>
@@ -169,7 +320,7 @@
     </section>
 
     <!-- COT Positioning & News Sentiment Row -->
-    <section class="two-col-grid">
+    <section class="two-col-grid dash-section" data-section-group="news">
       <article class="card">
         <div class="card-header">
           <div>
@@ -198,7 +349,7 @@
     </section>
 
     <!-- 1-Minute Sync History Strip -->
-    <section class="card sync-log-card">
+    <section class="card sync-log-card dash-section" data-section-group="overview">
       <div class="card-header">
         <div>
           <span class="eyebrow">1-MINUTE AUTO-REFRESH STREAM</span>
@@ -222,6 +373,8 @@
       <ul class="error-list" id="errorList"></ul>
     </section>
   </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
 </body>

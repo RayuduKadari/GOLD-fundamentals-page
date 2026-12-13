@@ -11,6 +11,7 @@ import datetime as dt
 import io
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -42,6 +43,27 @@ def _http_get_text(url: str, timeout: float = 8.0, headers: dict[str, str] | Non
 def _http_get_json(url: str, timeout: float = 8.0, headers: dict[str, str] | None = None) -> Any:
     text = _http_get_text(url, timeout=timeout, headers=headers)
     return json.loads(text)
+
+
+def _http_post_json(
+    url: str,
+    payload: dict[str, Any],
+    timeout: float = 8.0,
+    headers: dict[str, str] | None = None,
+) -> Any:
+    req_headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    if headers:
+        req_headers.update(headers)
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers=req_headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read()
+        charset = resp.headers.get_content_charset() or "utf-8"
+        return json.loads(raw.decode(charset, errors="replace"))
 
 
 def safe_float(value: Any) -> float | None:
@@ -282,8 +304,41 @@ def fetch_treasury_curves(year: int | None = None) -> dict[str, Any]:
     return out
 
 
-def parse_bls_series(payload: dict[str, Any]) -> dict[str, Any]:
-    """Parse BLS publicAPI v1 JSON response into latest value, MoM%, YoY%, and history."""
+def _summarize_monthly_cpi(monthly: list[tuple[str, float]], source: str = "US BLS") -> dict[str, Any]:
+    """Compute latest value, MoM%, exact calendar YoY%, and 24-month history from (YYYY-MM, val) rows."""
+    deduped = sorted(dict(monthly).items(), key=lambda x: x[0])
+    if not deduped:
+        raise RuntimeError("No monthly BLS points parsed")
+
+    by_month = dict(deduped)
+    latest_date, latest_val = deduped[-1]
+    year_str, month_str = latest_date.split("-")
+    year_num = int(year_str)
+    month_num = int(month_str)
+
+    prev_year, prev_month = (year_num - 1, 12) if month_num == 1 else (year_num, month_num - 1)
+    prev_key = f"{prev_year:04d}-{prev_month:02d}"
+    prev_val = by_month.get(prev_key)
+    if prev_val is None and len(deduped) >= 2:
+        prev_val = deduped[-2][1]
+    mom_pct = ((latest_val - prev_val) / prev_val * 100.0) if prev_val not in (None, 0.0) else None
+
+    yoy_key = f"{year_num - 1:04d}-{month_num:02d}"
+    val_12m = by_month.get(yoy_key)
+    yoy_pct = ((latest_val - val_12m) / val_12m * 100.0) if val_12m not in (None, 0.0) else None
+
+    return {
+        "date": latest_date,
+        "value": latest_val,
+        "momPct": round(mom_pct, 2) if mom_pct is not None else None,
+        "yoyPct": round(yoy_pct, 2) if yoy_pct is not None else None,
+        "history": [{"date": d, "value": v} for d, v in deduped[-24:]],
+        "source": source,
+    }
+
+
+def parse_bls_series(payload: dict[str, Any], source: str = "US BLS") -> dict[str, Any]:
+    """Parse BLS publicAPI v1/v2 JSON response into latest value, MoM%, YoY%, and history."""
     series_list = ((payload.get("Results") or {}).get("series")) or []
     if not series_list:
         raise RuntimeError("No BLS series data returned")
@@ -296,41 +351,214 @@ def parse_bls_series(payload: dict[str, Any]) -> dict[str, Any]:
         val = safe_float(row.get("value"))
         year = row.get("year")
         if val is not None and year:
-            label = f"{year}-{period[1:]}"
+            label = f"{int(year):04d}-{int(period[1:]):02d}"
             monthly.append((label, val))
-    monthly.sort(key=lambda x: x[0])
-    if not monthly:
-        raise RuntimeError("No monthly BLS points parsed")
+    return _summarize_monthly_cpi(monthly, source=source)
 
-    latest_date, latest_val = monthly[-1]
-    prev_val = monthly[-2][1] if len(monthly) >= 2 else None
-    mom_pct = ((latest_val - prev_val) / prev_val * 100.0) if prev_val not in (None, 0.0) else None
-    yoy_pct = None
-    if len(monthly) >= 13:
-        val_12m = monthly[-13][1]
-        if val_12m not in (None, 0.0):
-            yoy_pct = ((latest_val - val_12m) / val_12m) * 100.0
 
-    return {
-        "date": latest_date,
-        "value": latest_val,
-        "momPct": round(mom_pct, 2) if mom_pct is not None else None,
-        "yoyPct": round(yoy_pct, 2) if yoy_pct is not None else None,
-        "history": [{"date": d, "value": v} for d, v in monthly[-24:]],
-        "source": "US BLS",
-    }
+def parse_bls_html_table(html_text: str) -> dict[str, Any]:
+    """Parse official BLS timeseries HTML table (exempt from BLS v1 shared-IP daily API limits)."""
+    table_match = re.search(
+        r"<table[^>]*class=[\"'][^\"']*regular-data[^\"']*[\"'][^>]*>(.*?)</table>",
+        html_text,
+        re.S | re.I,
+    )
+    if not table_match:
+        raise RuntimeError("BLS regular-data table not found in HTML")
+
+    table_html = table_match.group(1)
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", table_html, re.S | re.I)
+    monthly: list[tuple[str, float]] = []
+    for row_html in rows:
+        th_match = re.search(r"<th[^>]*>(.*?)</th>", row_html, re.S | re.I)
+        if not th_match:
+            continue
+        year_text = re.sub(r"<[^>]+>", "", th_match.group(1)).strip()
+        if not re.fullmatch(r"\d{4}", year_text):
+            continue
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S | re.I)
+        for month_idx, td in enumerate(tds[:12], start=1):
+            cleaned = re.sub(r"<[^>]+>", "", td).replace("&nbsp;", "").strip()
+            # Strip trailing footnote markers like "(P)" while ignoring missing markers like "-(X)"
+            cleaned = re.sub(r"\([^)]*\)$", "", cleaned).strip()
+            val = safe_float(cleaned)
+            if val is not None:
+                monthly.append((f"{year_text}-{month_idx:02d}", val))
+
+    return _summarize_monthly_cpi(monthly, source="US BLS")
 
 
 def fetch_bls_cpi() -> dict[str, Any]:
-    """Fetch official US CPI-U All Items and Core CPI from BLS public API."""
+    """Fetch official US CPI-U All Items and Core CPI with cloud-safe fallbacks.
+
+    Order:
+    1) BLS API v2 when BLS_API_KEY is configured (500 req/day quota).
+    2) BLS official timeseries HTML page (data.bls.gov — no shared-IP v1 daily cap).
+    3) BLS publicAPI v1 JSON fallback.
+    """
+    series_map = (("CPI_HEADLINE", "CUSR0000SA0"), ("CPI_CORE", "CUSR0000SA0L1E"))
+    api_key = os.environ.get("BLS_API_KEY", "").strip()
     out: dict[str, Any] = {}
-    for key, series_id in (("CPI_HEADLINE", "CUSR0000SA0"), ("CPI_CORE", "CUSR0000SA0L1E")):
-        url = f"https://api.bls.gov/publicAPI/v1/timeseries/data/{series_id}"
-        data = _http_get_json(url, timeout=8.0)
-        if data.get("status") != "REQUEST_SUCCEEDED":
-            raise RuntimeError(f"BLS API error for {series_id}: {data.get('message')}")
-        out[key] = parse_bls_series(data)
+
+    if api_key:
+        try:
+            now_year = dt.datetime.now(dt.timezone.utc).year
+            payload = {
+                "seriesid": [sid for _, sid in series_map],
+                "startyear": str(now_year - 2),
+                "endyear": str(now_year),
+                "registrationkey": api_key,
+            }
+            data = _http_post_json(
+                "https://api.bls.gov/publicAPI/v2/timeseries/data/",
+                payload,
+                timeout=10.0,
+            )
+            if data.get("status") == "REQUEST_SUCCEEDED":
+                by_id = {
+                    s.get("seriesID"): s
+                    for s in ((data.get("Results") or {}).get("series") or [])
+                }
+                for key, series_id in series_map:
+                    if series_id in by_id:
+                        out[key] = parse_bls_series(
+                            {"Results": {"series": [by_id[series_id]]}},
+                            source="US BLS v2",
+                        )
+                if len(out) == len(series_map):
+                    return out
+        except Exception:  # noqa: BLE001
+            pass
+
+    last_err: Exception | None = None
+    for key, series_id in series_map:
+        if key in out:
+            continue
+        # Primary keyless path: official BLS timeseries page (avoids shared cloud IP 25/day v1 cap)
+        try:
+            html_text = _http_get_text(f"https://data.bls.gov/timeseries/{series_id}", timeout=10.0)
+            out[key] = parse_bls_html_table(html_text)
+            continue
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+
+        # Secondary keyless fallback: BLS publicAPI v1 JSON
+        try:
+            url = f"https://api.bls.gov/publicAPI/v1/timeseries/data/{series_id}"
+            data = _http_get_json(url, timeout=8.0)
+            if data.get("status") != "REQUEST_SUCCEEDED":
+                raise RuntimeError(f"BLS API error for {series_id}: {data.get('message')}")
+            out[key] = parse_bls_series(data, source="US BLS")
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+
+    if not out:
+        raise RuntimeError(f"All BLS CPI feeds failed: {last_err}")
     return out
+
+
+GOLD_CALENDAR_CATALYST_RULES: list[tuple[tuple[str, ...], str, str]] = [
+    (
+        ("fomc", "federal funds", "fed chair", "powell", "fed ", "interest rate"),
+        "Fed / Rates",
+        "Dovish tone or rate-cut path -> Bullish XAU; hawkish hold/hike -> Bearish XAU.",
+    ),
+    (
+        ("cpi", "pce", "ppi", "inflation", "price index"),
+        "Inflation",
+        "Softer print lowers real yields -> Bullish XAU; hot print lifts USD/yields -> Bearish XAU.",
+    ),
+    (
+        ("non-farm", "nfp", "payroll", "unemployment", "jolts", "jobless", "claims", "adp", "employment"),
+        "Labor Market",
+        "Cooling labor data boosts cut odds -> Bullish XAU; strong jobs lift USD/rates -> Bearish XAU.",
+    ),
+    (
+        ("gdp", "retail sales", "ism", "pmi", "consumer sentiment", "durable goods", "empire", "philly"),
+        "Growth & Consumer",
+        "Weaker growth sparks cut/safe-haven bids -> Bullish XAU; strong beat -> Bearish XAU.",
+    ),
+]
+
+
+def _classify_calendar_event(title: str) -> tuple[str, str, bool]:
+    lower = title.lower()
+    for keywords, category, hint in GOLD_CALENDAR_CATALYST_RULES:
+        if any(kw in lower for kw in keywords):
+            return category, hint, True
+    return (
+        "US Macro",
+        "Watch US Treasury yields & DXY reaction immediately after release.",
+        False,
+    )
+
+
+def parse_economic_calendar(
+    raw_events: list[dict[str, Any]],
+    now_utc: dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Filter and enrich ForexFactory weekly calendar JSON for Gold-moving USD events."""
+    now = now_utc or dt.datetime.now(dt.timezone.utc)
+    events: list[dict[str, Any]] = []
+
+    for raw in raw_events:
+        if (raw.get("country") or "").upper() != "USD":
+            continue
+        title = (raw.get("title") or "").strip()
+        if not title:
+            continue
+        impact = (raw.get("impact") or "Low").strip()
+        category, hint, is_key_catalyst = _classify_calendar_event(title)
+        if impact not in {"High", "Medium"} and not is_key_catalyst:
+            continue
+
+        raw_date = (raw.get("date") or "").strip()
+        event_utc: dt.datetime | None = None
+        if raw_date:
+            try:
+                parsed_dt = dt.datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+                event_utc = parsed_dt.astimezone(dt.timezone.utc)
+            except ValueError:
+                event_utc = None
+
+        is_upcoming = bool(event_utc and event_utc > now)
+        events.append(
+            {
+                "title": title,
+                "country": "USD",
+                "impact": impact,
+                "category": category,
+                "goldImpactHint": hint,
+                "forecast": (raw.get("forecast") or "").strip() or "—",
+                "previous": (raw.get("previous") or "").strip() or "—",
+                "timestampUtc": event_utc.isoformat() if event_utc else raw_date,
+                "isUpcoming": is_upcoming,
+            }
+        )
+
+    events.sort(key=lambda e: e.get("timestampUtc") or "")
+    upcoming = [e for e in events if e.get("isUpcoming")]
+    next_high = next((e for e in upcoming if e.get("impact") == "High"), None) or (
+        upcoming[0] if upcoming else None
+    )
+
+    return {
+        "events": events[:16],
+        "upcomingCount": len(upcoming),
+        "highImpactCount": sum(1 for e in events if e.get("impact") == "High"),
+        "nextEvent": next_high,
+        "source": "ForexFactory USD Weekly",
+        "status": "live",
+    }
+
+
+def fetch_economic_calendar() -> dict[str, Any]:
+    """Fetch this week's live USD economic calendar for Gold catalysts."""
+    url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+    raw = _http_get_json(url, timeout=8.0)
+    if not isinstance(raw, list):
+        raise RuntimeError("Unexpected economic calendar response format")
+    return parse_economic_calendar(raw)
 
 
 def fetch_cftc_gold_cot() -> dict[str, Any]:
@@ -874,6 +1102,8 @@ class DashboardDataManager:
         self._treasury_cot_ts: float = 0.0
         self._bls_cache: dict[str, Any] = {}
         self._bls_ts: float = 0.0
+        self._calendar_cache: dict[str, Any] = {}
+        self._calendar_ts: float = 0.0
 
     def get_dashboard_data(self, force_refresh: bool = False) -> dict[str, Any]:
         with self._lock:
@@ -889,7 +1119,8 @@ class DashboardDataManager:
 
             data = self._collect_all(
                 refresh_treasury_cot=not self._treasury_cot_cache or (now - self._treasury_cot_ts) > 900,
-                refresh_bls=not self._bls_cache or (now - self._bls_ts) > 14400,
+                refresh_bls=not self._bls_cache or (now - self._bls_ts) > 43200,
+                refresh_calendar=not self._calendar_cache or (now - self._calendar_ts) > 1800,
             )
             self._cache = data
             self._last_fetch_ts = time.time()
@@ -897,7 +1128,12 @@ class DashboardDataManager:
             result["cacheHit"] = False
             return result
 
-    def _collect_all(self, refresh_treasury_cot: bool, refresh_bls: bool) -> dict[str, Any]:
+    def _collect_all(
+        self,
+        refresh_treasury_cot: bool,
+        refresh_bls: bool,
+        refresh_calendar: bool = True,
+    ) -> dict[str, Any]:
         started = time.time()
         errors: list[dict[str, str]] = []
         markets: dict[str, Any] = {}
@@ -948,6 +1184,7 @@ class DashboardDataManager:
         treasury_data: dict[str, Any] = dict(self._treasury_cot_cache.get("treasury") or {})
         cot_data: dict[str, Any] = dict(self._treasury_cot_cache.get("cot") or {})
         bls_data: dict[str, Any] = dict(self._bls_cache)
+        calendar_data: dict[str, Any] = dict(self._calendar_cache)
 
         if refresh_treasury_cot:
             def fetch_treasury_task() -> None:
@@ -985,6 +1222,19 @@ class DashboardDataManager:
             t_bls.start()
             threads.append(t_bls)
 
+        if refresh_calendar:
+            def fetch_calendar_task() -> None:
+                nonlocal calendar_data
+                try:
+                    calendar_data = fetch_economic_calendar()
+                except Exception as exc:  # noqa: BLE001
+                    with results_lock:
+                        errors.append({"feed": "EconCalendar", "error": str(exc)})
+
+            t_cal = threading.Thread(target=fetch_calendar_task, daemon=True)
+            t_cal.start()
+            threads.append(t_cal)
+
         for t in threads:
             t.join(timeout=10.0)
 
@@ -994,6 +1244,9 @@ class DashboardDataManager:
         if refresh_bls and bls_data:
             self._bls_cache = bls_data
             self._bls_ts = time.time()
+        if refresh_calendar and calendar_data:
+            self._calendar_cache = calendar_data
+            self._calendar_ts = time.time()
 
         macro_data: dict[str, Any] = {}
         macro_data.update(treasury_data)
@@ -1065,6 +1318,7 @@ class DashboardDataManager:
             "macro": macro_data,
             "cot": cot_data,
             "news": news_data,
+            "calendar": calendar_data,
             "errors": errors,
         }
         payload["summary"] = compute_fundamental_summary(payload)
