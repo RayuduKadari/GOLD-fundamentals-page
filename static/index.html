@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Gold Terminal" />
-  <title>XAU/USD Gold Fundamental Dashboard</title>
+  <title>XAU/USD Gold Fundamental Terminal</title>
   <link rel="manifest" href="/static/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" href="/static/icon.svg" />
@@ -15,25 +15,33 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Header & 1-Minute Auto-Refresh Control Bar -->
+    <!-- Compact Topbar -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-badge">Au</div>
         <div>
-          <h1>GOLD FUNDAMENTAL TERMINAL</h1>
-          <p class="subtitle">Live XAU/USD Macro, Real Yields, DXY, COT Positioning &amp; Composite Synthesis</p>
+          <div class="brand-title-row">
+            <h1>GOLD FUNDAMENTAL TERMINAL</h1>
+            <span class="session-pill" id="sessionPill">SESSION</span>
+          </div>
+          <div class="session-sub" id="sessionSub">Checking live market session...</div>
         </div>
       </div>
 
       <div class="controls">
-        <div class="status-pill" id="statusPill">
+        <button class="catalyst-quick-pill" id="topCatalystBtn" type="button" title="Jump to Economic Calendar">
+          Next: —
+        </button>
+
+        <div class="status-pill" id="statusPill" title="Last live sync details">
           <span class="dot" id="statusDot"></span>
-          <span id="statusText">CONNECTING</span>
+          <span id="statusText">SYNCING</span>
+          <span class="status-meta" id="statusMeta">—</span>
         </div>
 
         <div class="refresh-timer" title="Auto-refreshes every 60 seconds">
           <div class="timer-meta">
-            <span class="timer-label">Next Sync</span>
+            <span class="timer-label">Sync</span>
             <span class="timer-countdown" id="countdownText">60s</span>
           </div>
           <div class="progress-track">
@@ -41,13 +49,13 @@
           </div>
         </div>
 
-        <button class="btn btn-secondary" id="toggleAutoBtn" type="button">Pause Auto</button>
-        <button class="btn btn-gold" id="refreshNowBtn" type="button">Refresh Now</button>
+        <button class="btn btn-secondary btn-sm" id="toggleAutoBtn" type="button">Pause</button>
+        <button class="btn btn-gold btn-sm" id="refreshNowBtn" type="button">Sync</button>
 
         <div class="utility-btns">
-          <button class="btn btn-icon" id="copyBriefBtn" type="button" title="Copy formatted Daily Gold Brief">Copy Brief</button>
-          <button class="btn btn-icon" id="exportCsvBtn" type="button" title="Download CSV snapshot">Export CSV</button>
-          <button class="btn btn-icon" id="themeToggleBtn" type="button" title="Toggle Dark / Light Theme" aria-label="Toggle Dark or Light Theme">Light</button>
+          <button class="btn btn-icon" id="copyBriefBtn" type="button" title="Copy formatted Daily Gold Brief">Brief</button>
+          <button class="btn btn-icon" id="exportCsvBtn" type="button" title="Download CSV snapshot">CSV</button>
+          <button class="btn btn-icon" id="themeToggleBtn" type="button" title="Toggle Dark / Light Theme">Light</button>
         </div>
       </div>
     </header>
@@ -55,37 +63,19 @@
     <!-- Active Alert Notification Banner -->
     <div class="alert-banner hidden" id="alertBanner" role="alert">
       <div class="alert-banner-body">
-        <span class="alert-banner-tag">ALERT TRIGGERED</span>
+        <span class="alert-banner-tag">ALERT</span>
         <span id="alertBannerText"></span>
       </div>
       <button class="btn btn-secondary btn-xs" id="dismissAlertBtn" type="button">Dismiss</button>
     </div>
 
-    <div class="meta-strip">
-      <span>Last Update: <strong id="lastUpdated">—</strong></span>
-      <span>Fetch Latency: <strong id="fetchLatency">—</strong></span>
-      <span>Active Pillars: <strong id="coverageText">—</strong></span>
-      <span id="customWeightBadge" class="custom-badge hidden">Custom Weights Active</span>
-      <span id="feedWarningBadge" class="warning-badge hidden"></span>
-    </div>
-
-    <!-- Mobile & Tablet Compact Section Tabs -->
-    <nav class="mobile-tabs" id="mobileTabs" aria-label="Dashboard Sections">
-      <button class="mob-tab active" data-section="all" type="button">All</button>
-      <button class="mob-tab" data-section="overview" type="button">Overview</button>
-      <button class="mob-tab" data-section="pillars" type="button">Pillars</button>
-      <button class="mob-tab" data-section="calendar" type="button">Calendar</button>
-      <button class="mob-tab" data-section="lab" type="button">Strategy Lab</button>
-      <button class="mob-tab" data-section="markets" type="button">Markets</button>
-      <button class="mob-tab" data-section="news" type="button">News &amp; COT</button>
-    </nav>
-
-    <!-- Hero Row: Spot Gold + Composite Fundamental Synthesis -->
-    <section class="hero-grid dash-section" data-section-group="overview">
+    <!-- TIER 1: Above-the-Fold Intraday Action Deck -->
+    <section class="hero-grid">
+      <!-- Left: Spot Gold + Key Intraday Levels -->
       <article class="card gold-hero-card">
-        <div class="card-header">
+        <div class="card-header compact">
           <div>
-            <span class="eyebrow">SPOT &amp; FUTURES</span>
+            <span class="eyebrow">SPOT &amp; INTRADAY LEVELS</span>
             <h2>Gold (XAU / USD)</h2>
           </div>
           <span class="source-tag" id="spotSource">—</span>
@@ -100,105 +90,219 @@
           <div class="spot-chart-wrap" id="goldMainChart"></div>
         </div>
 
+        <!-- Day High / Low Range Bar + Classic Pivots -->
+        <div class="levels-box">
+          <div class="range-head">
+            <span>Day Low: <strong id="dayLowVal">—</strong></span>
+            <span class="range-pct-lbl" id="rangePctLabel">Day Range</span>
+            <span>Day High: <strong id="dayHighVal">—</strong></span>
+          </div>
+          <div class="range-track">
+            <div class="range-fill" id="rangeFill"></div>
+            <div class="range-marker" id="rangeMarker"></div>
+          </div>
+          <div class="pivots-row">
+            <div class="pivot-chip"><span>S1</span><strong id="pivotS1">—</strong></div>
+            <div class="pivot-chip pivot-main"><span>Pivot</span><strong id="pivotP">—</strong></div>
+            <div class="pivot-chip"><span>R1</span><strong id="pivotR1">—</strong></div>
+            <div class="pivot-chip"><span>Prev</span><strong id="prevCloseVal">—</strong></div>
+          </div>
+        </div>
+
         <div class="mini-kpi-grid">
           <div class="mini-kpi">
-            <span class="label">COMEX Futures (GC=F)</span>
+            <span class="label">COMEX (GC=F)</span>
             <span class="val" id="futuresPrice">—</span>
           </div>
           <div class="mini-kpi">
-            <span class="label">EFP Basis (Fut - Spot)</span>
+            <span class="label">EFP Basis</span>
             <span class="val" id="efpBasis">—</span>
           </div>
           <div class="mini-kpi">
-            <span class="label">Silver Spot (XAG/USD)</span>
+            <span class="label">Silver (XAG)</span>
             <span class="val" id="silverPrice">—</span>
           </div>
           <div class="mini-kpi">
-            <span class="label">Gold / Silver Ratio</span>
+            <span class="label">Gold / Silver</span>
             <span class="val" id="goldSilverRatio">—</span>
           </div>
         </div>
       </article>
 
+      <!-- Right: Dual-Score (Intraday Pulse + Macro Backdrop) + Divergence + 4 Live Drivers -->
       <article class="card summary-hero-card">
-        <div class="card-header">
+        <div class="card-header compact">
           <div>
-            <span class="eyebrow">COMPOSITE FUNDAMENTAL SUMMATION</span>
-            <h2>Macro Bias &amp; Score</h2>
+            <span class="eyebrow">INTRADAY PULSE &amp; MACRO BACKDROP</span>
+            <h2>Live Signal Synthesis</h2>
           </div>
-          <span class="bias-pill neutral" id="compositeBiasPill">NEUTRAL</span>
+          <div class="header-badges">
+            <span id="customWeightBadge" class="custom-badge hidden">Custom Wt</span>
+            <span id="feedWarningBadge" class="warning-badge hidden"></span>
+          </div>
         </div>
 
-        <div class="summary-body">
-          <div class="gauge-wrap" id="compositeGauge"></div>
-          <div class="summary-details">
-            <div class="tally-row">
-              <span class="tally bull" id="bullCount">0 Bullish</span>
-              <span class="tally neut" id="neutCount">0 Neutral</span>
-              <span class="tally bear" id="bearCount">0 Bearish</span>
+        <!-- Dual Score Strip -->
+        <div class="dual-score-grid">
+          <div class="score-tile primary">
+            <div class="score-tile-top">
+              <span class="score-tile-label">INTRADAY PULSE (1M)</span>
+              <span class="bias-pill neutral" id="pulseBiasPill">NEUTRAL</span>
             </div>
-            <p class="narrative" id="summaryNarrative">
-              Gathering live fundamental data across real yields, dollar index, inflation, volatility, ETFs, COT positioning, and news sentiment...
-            </p>
-            <div class="summation-chips" id="summationChips"></div>
+            <div class="score-tile-val-row">
+              <span class="big-score" id="pulseScoreVal">0.0</span>
+              <div class="score-track">
+                <div class="score-center-mark"></div>
+                <div class="score-fill" id="pulseScoreBar"></div>
+              </div>
+            </div>
+            <div class="score-tile-sub">DXY · US 10Y · TIP · VIX/SPX · GLD/GDX</div>
+          </div>
+
+          <div class="score-tile">
+            <div class="score-tile-top">
+              <span class="score-tile-label">MACRO BACKDROP (8P)</span>
+              <span class="bias-pill neutral" id="compositeBiasPill">NEUTRAL</span>
+            </div>
+            <div class="score-tile-val-row">
+              <span class="big-score" id="macroScoreVal">0.0</span>
+              <div class="score-track">
+                <div class="score-center-mark"></div>
+                <div class="score-fill" id="macroScoreBar"></div>
+              </div>
+            </div>
+            <div class="score-tile-sub" id="macroTallyLine">0 Bull · 0 Neut · 0 Bear</div>
           </div>
         </div>
+
+        <!-- Live Divergence Detector -->
+        <div class="divergence-box neut" id="divergenceBox">
+          <div class="div-head">
+            <span class="div-eyebrow">GOLD vs DXY / 10Y ALIGNMENT</span>
+            <span class="div-status" id="divergenceStatus">Checking...</span>
+          </div>
+          <p class="div-detail" id="divergenceDetail">Evaluating intraday Gold move against US Dollar and 10Y Yield impulse...</p>
+        </div>
+
+        <!-- 4 Live Intraday Driver Tiles -->
+        <div class="intraday-drivers-grid" id="intradayDriversGrid"></div>
       </article>
     </section>
 
-    <!-- Weighted Fundamental Scorecard (All Pillars) -->
-    <section class="card dash-section" data-section-group="pillars">
-      <div class="card-header">
-        <div>
-          <span class="eyebrow">FUNDAMENTAL PILLARS</span>
-          <h2>Weighted Driver Breakdown</h2>
-        </div>
-        <span class="helper-text">Each pillar is scored from -100 (Bearish Gold) to +100 (Bullish Gold)</span>
+    <!-- TIER 2: Single Tabbed Deep-Dive Workspace (One Panel Visible at a Time) -->
+    <section class="workspace-card card">
+      <div class="workspace-tabs" id="workspaceTabs" role="tablist">
+        <button class="ws-tab active" data-ws-tab="pillars" type="button" role="tab">
+          Pillars <span class="tab-count" id="tabPillarsCount">8</span>
+        </button>
+        <button class="ws-tab" data-ws-tab="calendar" type="button" role="tab">
+          Calendar <span class="tab-count" id="tabCalCount">0</span>
+        </button>
+        <button class="ws-tab" data-ws-tab="news" type="button" role="tab">
+          News <span class="tab-count" id="tabNewsCount">0</span>
+        </button>
+        <button class="ws-tab" data-ws-tab="markets" type="button" role="tab">
+          Markets &amp; Macro
+        </button>
+        <button class="ws-tab" data-ws-tab="lab" type="button" role="tab">
+          Strategy Lab <span class="tab-count" id="alertsActiveBadge">Off</span>
+        </button>
       </div>
-      <div class="drivers-grid" id="driversGrid"></div>
-    </section>
 
-    <!-- High-Impact Economic Calendar + Interactive Strategy Lab -->
-    <section class="two-col-grid">
-      <article class="card dash-section" data-section-group="calendar">
-        <div class="card-header">
-          <div>
-            <span class="eyebrow">US MACRO CATALYSTS (USD)</span>
-            <h2>Gold Economic Calendar</h2>
-          </div>
-          <span class="countdown-pill" id="nextCatalystPill">Next: —</span>
+      <!-- TAB 1: Compact 8-Pillar Macro Breakdown -->
+      <div class="ws-panel" id="wsPanelPillars">
+        <div class="panel-top-row">
+          <p class="compact-narrative" id="summaryNarrative">Gathering live fundamental pillars...</p>
+          <div class="summation-chips" id="summationChips"></div>
         </div>
+        <div class="drivers-grid" id="driversGrid"></div>
+      </div>
 
+      <!-- TAB 2: Gold Economic Calendar -->
+      <div class="ws-panel hidden" id="wsPanelCalendar">
         <div class="filter-bar">
           <div class="filter-group" id="calFilterGroup">
             <button class="chip-btn active" data-cal-filter="all" type="button">All USD</button>
             <button class="chip-btn" data-cal-filter="high" type="button">High Impact</button>
             <button class="chip-btn" data-cal-filter="upcoming" type="button">Upcoming</button>
           </div>
-          <span class="source-tag" id="calSourceTag">Weekly</span>
-        </div>
-
-        <div class="calendar-list" id="calendarList">
-          <p class="empty-msg">Loading weekly USD macro events...</p>
-        </div>
-      </article>
-
-      <article class="card dash-section" data-section-group="lab">
-        <div class="card-header">
-          <div>
-            <span class="eyebrow">INTERACTIVE STRATEGY LAB</span>
-            <h2>Weights, What-If Simulator &amp; Alerts</h2>
+          <div class="header-badges">
+            <span class="countdown-pill" id="nextCatalystPill">Next: —</span>
+            <span class="source-tag" id="calSourceTag">Weekly</span>
           </div>
-          <span class="source-tag" id="alertsActiveBadge">Alerts Off</span>
         </div>
+        <div class="calendar-list" id="calendarList">
+          <p class="empty-msg">Loading USD macro calendar...</p>
+        </div>
+      </div>
 
+      <!-- TAB 3: High-Signal Gold News Feed -->
+      <div class="ws-panel hidden" id="wsPanelNews">
+        <div class="filter-bar">
+          <div class="filter-group" id="newsFilterGroup">
+            <button class="chip-btn active" data-news-filter="signal" type="button">High-Signal Only</button>
+            <button class="chip-btn" data-news-filter="all" type="button">All Headlines</button>
+          </div>
+          <span class="source-tag" id="newsToneBadge">Tone: —</span>
+        </div>
+        <div class="news-list" id="newsList">
+          <p class="empty-msg">Loading latest headlines...</p>
+        </div>
+      </div>
+
+      <!-- TAB 4: Cross-Assets, US Macro Regime & CFTC COT -->
+      <div class="ws-panel hidden" id="wsPanelMarkets">
+        <div class="two-col-grid">
+          <div>
+            <div class="subpanel-head">
+              <h3>Cross-Asset Watchlist (1m Live)</h3>
+              <span class="source-tag">Yahoo Finance</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Asset</th>
+                    <th>Price</th>
+                    <th>Change</th>
+                    <th>5D Trend</th>
+                  </tr>
+                </thead>
+                <tbody id="crossAssetBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="stacked-col">
+            <div>
+              <div class="subpanel-head">
+                <h3>US Macro Regime (Treasury &amp; BLS)</h3>
+                <span class="source-tag">Daily / Monthly</span>
+              </div>
+              <div class="macro-grid" id="macroGrid"></div>
+            </div>
+
+            <div>
+              <div class="subpanel-head">
+                <h3>CFTC COMEX Gold Positioning</h3>
+                <span class="source-tag" id="cotDateTag">Weekly</span>
+              </div>
+              <div id="cotContent" class="cot-content">
+                <p class="empty-msg">Loading CFTC positioning...</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: Strategy Lab (Weights, What-If Simulator, Alerts) -->
+      <div class="ws-panel hidden" id="wsPanelLab">
         <div class="lab-tabs" role="tablist">
           <button class="lab-tab active" data-lab-tab="weights" type="button" role="tab">Custom Weights</button>
           <button class="lab-tab" data-lab-tab="simulator" type="button" role="tab">What-If Simulator</button>
           <button class="lab-tab" data-lab-tab="alerts" type="button" role="tab">Price &amp; Score Alerts</button>
         </div>
 
-        <!-- Tab 1: Custom Pillar Weights -->
         <div class="lab-panel" id="labPanelWeights">
           <div class="preset-row">
             <button class="chip-btn" data-weight-preset="default" type="button">Balanced</button>
@@ -206,16 +310,15 @@
             <button class="chip-btn" data-weight-preset="inflation_haven" type="button">Inflation &amp; Haven</button>
             <button class="chip-btn" data-weight-preset="equal" type="button">Equal</button>
           </div>
-          <div class="sliders-list" id="weightSlidersList">
+          <div class="sliders-list two-col-sliders" id="weightSlidersList">
             <p class="empty-msg">Waiting for live pillars to configure weights...</p>
           </div>
         </div>
 
-        <!-- Tab 2: What-If Macro Simulator -->
         <div class="lab-panel hidden" id="labPanelSimulator">
           <div class="sim-score-banner">
             <div class="sim-metric">
-              <span class="label">Live Score</span>
+              <span class="label">Live Macro Score</span>
               <strong id="simLiveScore">—</strong>
             </div>
             <div class="sim-arrow">&rarr;</div>
@@ -229,15 +332,12 @@
             </div>
             <span class="bias-pill neutral" id="simBiasPill">NEUTRAL</span>
           </div>
-
-          <div class="sliders-list" id="simSlidersList"></div>
-
+          <div class="sliders-list two-col-sliders" id="simSlidersList"></div>
           <div class="lab-actions">
             <button class="btn btn-secondary btn-xs" id="simSyncLiveBtn" type="button">Reset to Live Readings</button>
           </div>
         </div>
 
-        <!-- Tab 3: Price & Score Alerts -->
         <div class="lab-panel hidden" id="labPanelAlerts">
           <div class="alerts-grid">
             <label class="field">
@@ -249,15 +349,14 @@
               <input type="number" step="0.5" id="alertSpotBelow" placeholder="e.g. 3650" />
             </label>
             <label class="field">
-              <span>Composite Score &ge;</span>
+              <span>Intraday Pulse / Score &ge;</span>
               <input type="number" step="1" min="-100" max="100" id="alertScoreAbove" placeholder="e.g. 25" />
             </label>
             <label class="field">
-              <span>Composite Score &le;</span>
+              <span>Intraday Pulse / Score &le;</span>
               <input type="number" step="1" min="-100" max="100" id="alertScoreBelow" placeholder="e.g. -25" />
             </label>
           </div>
-
           <div class="alert-toggles">
             <label class="check-row">
               <input type="checkbox" id="alertSoundToggle" checked />
@@ -268,103 +367,21 @@
               <span>Enable browser push notifications</span>
             </label>
           </div>
-
           <div class="lab-actions">
             <button class="btn btn-gold btn-xs" id="saveAlertsBtn" type="button">Save Alerts</button>
             <button class="btn btn-secondary btn-xs" id="testAlertBtn" type="button">Test Alert</button>
             <button class="btn btn-secondary btn-xs" id="clearAlertsBtn" type="button">Clear All</button>
           </div>
-
           <div class="alert-history" id="alertHistoryBox">
             <p class="empty-msg">No alerts triggered in this session yet.</p>
           </div>
         </div>
-      </article>
-    </section>
-
-    <!-- Cross-Asset & US Macro Row -->
-    <section class="two-col-grid dash-section" data-section-group="markets">
-      <article class="card">
-        <div class="card-header">
-          <div>
-            <span class="eyebrow">INTERMARKET DRIVERS (1M LIVE)</span>
-            <h2>Cross-Asset Watchlist</h2>
-          </div>
-          <span class="source-tag">Yahoo Finance</span>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Asset</th>
-                <th>Price</th>
-                <th>Change</th>
-                <th>5D Trend</th>
-              </tr>
-            </thead>
-            <tbody id="crossAssetBody"></tbody>
-          </table>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="card-header">
-          <div>
-            <span class="eyebrow">RATES, REAL YIELDS &amp; INFLATION</span>
-            <h2>US Macro Regime (Treasury &amp; BLS)</h2>
-          </div>
-          <span class="source-tag">US Treasury / BLS</span>
-        </div>
-        <div class="macro-grid" id="macroGrid"></div>
-      </article>
-    </section>
-
-    <!-- COT Positioning & News Sentiment Row -->
-    <section class="two-col-grid dash-section" data-section-group="news">
-      <article class="card">
-        <div class="card-header">
-          <div>
-            <span class="eyebrow">CFTC COMMITMENTS OF TRADERS</span>
-            <h2>COMEX Gold Positioning</h2>
-          </div>
-          <span class="source-tag" id="cotDateTag">Weekly</span>
-        </div>
-        <div id="cotContent" class="cot-content">
-          <p class="empty-msg">Loading CFTC positioning...</p>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="card-header">
-          <div>
-            <span class="eyebrow">LIVE CATALYSTS &amp; SENTIMENT</span>
-            <h2>Gold &amp; Macro News Feed</h2>
-          </div>
-          <span class="source-tag" id="newsToneBadge">Sentiment: —</span>
-        </div>
-        <div class="news-list" id="newsList">
-          <p class="empty-msg">Loading latest headlines...</p>
-        </div>
-      </article>
-    </section>
-
-    <!-- 1-Minute Sync History Strip -->
-    <section class="card sync-log-card dash-section" data-section-group="overview">
-      <div class="card-header">
-        <div>
-          <span class="eyebrow">1-MINUTE AUTO-REFRESH STREAM</span>
-          <h2>Live Sync Log</h2>
-        </div>
-        <span class="source-tag" id="syncCountTag">0 ticks</span>
-      </div>
-      <div class="sync-log-list" id="syncLogList">
-        <p class="empty-msg">Waiting for first live sync...</p>
       </div>
     </section>
 
-    <!-- Feed Diagnostics -->
+    <!-- Feed Diagnostics (only visible if any upstream feed fails) -->
     <section class="card diagnostics-card hidden" id="diagnosticsCard">
-      <div class="card-header">
+      <div class="card-header compact">
         <div>
           <span class="eyebrow">FEED DIAGNOSTICS</span>
           <h2>Partial Feed Notices</h2>

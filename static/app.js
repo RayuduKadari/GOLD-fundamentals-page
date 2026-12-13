@@ -4,6 +4,7 @@
     theme: "gold_dash_theme_v1",
     weights: "gold_dash_weights_v1",
     alerts: "gold_dash_alerts_v1",
+    wsTab: "gold_dash_ws_tab_v2",
   };
 
   const DEFAULT_WEIGHTS = {
@@ -60,10 +61,9 @@
 
   let latestData = null;
   let activeCalFilter = "all";
-  let activeMobileSection = "all";
+  let activeNewsFilter = "signal";
   let simInitialized = false;
 
-  const syncHistory = [];
   const alertHistory = [];
   const triggeredAlertFlags = new Set();
 
@@ -88,8 +88,13 @@
 
   const el = {
     themeColorMeta: document.getElementById("themeColorMeta"),
+    sessionPill: document.getElementById("sessionPill"),
+    sessionSub: document.getElementById("sessionSub"),
+    topCatalystBtn: document.getElementById("topCatalystBtn"),
+    statusPill: document.getElementById("statusPill"),
     statusDot: document.getElementById("statusDot"),
     statusText: document.getElementById("statusText"),
+    statusMeta: document.getElementById("statusMeta"),
     countdownText: document.getElementById("countdownText"),
     countdownBar: document.getElementById("countdownBar"),
     toggleAutoBtn: document.getElementById("toggleAutoBtn"),
@@ -100,26 +105,47 @@
     alertBanner: document.getElementById("alertBanner"),
     alertBannerText: document.getElementById("alertBannerText"),
     dismissAlertBtn: document.getElementById("dismissAlertBtn"),
-    lastUpdated: document.getElementById("lastUpdated"),
-    fetchLatency: document.getElementById("fetchLatency"),
-    coverageText: document.getElementById("coverageText"),
     customWeightBadge: document.getElementById("customWeightBadge"),
     feedWarningBadge: document.getElementById("feedWarningBadge"),
-    mobileTabs: document.getElementById("mobileTabs"),
     spotSource: document.getElementById("spotSource"),
     spotPrice: document.getElementById("spotPrice"),
     spotChange: document.getElementById("spotChange"),
     spotBbo: document.getElementById("spotBbo"),
     goldMainChart: document.getElementById("goldMainChart"),
+    dayLowVal: document.getElementById("dayLowVal"),
+    dayHighVal: document.getElementById("dayHighVal"),
+    rangePctLabel: document.getElementById("rangePctLabel"),
+    rangeFill: document.getElementById("rangeFill"),
+    rangeMarker: document.getElementById("rangeMarker"),
+    pivotS1: document.getElementById("pivotS1"),
+    pivotP: document.getElementById("pivotP"),
+    pivotR1: document.getElementById("pivotR1"),
+    prevCloseVal: document.getElementById("prevCloseVal"),
     futuresPrice: document.getElementById("futuresPrice"),
     efpBasis: document.getElementById("efpBasis"),
     silverPrice: document.getElementById("silverPrice"),
     goldSilverRatio: document.getElementById("goldSilverRatio"),
+    pulseBiasPill: document.getElementById("pulseBiasPill"),
+    pulseScoreVal: document.getElementById("pulseScoreVal"),
+    pulseScoreBar: document.getElementById("pulseScoreBar"),
     compositeBiasPill: document.getElementById("compositeBiasPill"),
-    compositeGauge: document.getElementById("compositeGauge"),
-    bullCount: document.getElementById("bullCount"),
-    neutCount: document.getElementById("neutCount"),
-    bearCount: document.getElementById("bearCount"),
+    macroScoreVal: document.getElementById("macroScoreVal"),
+    macroScoreBar: document.getElementById("macroScoreBar"),
+    macroTallyLine: document.getElementById("macroTallyLine"),
+    divergenceBox: document.getElementById("divergenceBox"),
+    divergenceStatus: document.getElementById("divergenceStatus"),
+    divergenceDetail: document.getElementById("divergenceDetail"),
+    intradayDriversGrid: document.getElementById("intradayDriversGrid"),
+    workspaceTabs: document.getElementById("workspaceTabs"),
+    tabPillarsCount: document.getElementById("tabPillarsCount"),
+    tabCalCount: document.getElementById("tabCalCount"),
+    tabNewsCount: document.getElementById("tabNewsCount"),
+    alertsActiveBadge: document.getElementById("alertsActiveBadge"),
+    wsPanelPillars: document.getElementById("wsPanelPillars"),
+    wsPanelCalendar: document.getElementById("wsPanelCalendar"),
+    wsPanelNews: document.getElementById("wsPanelNews"),
+    wsPanelMarkets: document.getElementById("wsPanelMarkets"),
+    wsPanelLab: document.getElementById("wsPanelLab"),
     summaryNarrative: document.getElementById("summaryNarrative"),
     summationChips: document.getElementById("summationChips"),
     driversGrid: document.getElementById("driversGrid"),
@@ -127,7 +153,13 @@
     calFilterGroup: document.getElementById("calFilterGroup"),
     calSourceTag: document.getElementById("calSourceTag"),
     calendarList: document.getElementById("calendarList"),
-    alertsActiveBadge: document.getElementById("alertsActiveBadge"),
+    newsFilterGroup: document.getElementById("newsFilterGroup"),
+    newsToneBadge: document.getElementById("newsToneBadge"),
+    newsList: document.getElementById("newsList"),
+    crossAssetBody: document.getElementById("crossAssetBody"),
+    macroGrid: document.getElementById("macroGrid"),
+    cotDateTag: document.getElementById("cotDateTag"),
+    cotContent: document.getElementById("cotContent"),
     labPanelWeights: document.getElementById("labPanelWeights"),
     labPanelSimulator: document.getElementById("labPanelSimulator"),
     labPanelAlerts: document.getElementById("labPanelAlerts"),
@@ -148,14 +180,6 @@
     testAlertBtn: document.getElementById("testAlertBtn"),
     clearAlertsBtn: document.getElementById("clearAlertsBtn"),
     alertHistoryBox: document.getElementById("alertHistoryBox"),
-    crossAssetBody: document.getElementById("crossAssetBody"),
-    macroGrid: document.getElementById("macroGrid"),
-    cotDateTag: document.getElementById("cotDateTag"),
-    cotContent: document.getElementById("cotContent"),
-    newsToneBadge: document.getElementById("newsToneBadge"),
-    newsList: document.getElementById("newsList"),
-    syncCountTag: document.getElementById("syncCountTag"),
-    syncLogList: document.getElementById("syncLogList"),
     diagnosticsCard: document.getElementById("diagnosticsCard"),
     errorList: document.getElementById("errorList"),
     toast: document.getElementById("toast"),
@@ -176,7 +200,7 @@
     try {
       window.localStorage.setItem(key, JSON.stringify(val));
     } catch (_err) {
-      // Ignore storage quota or private mode failures
+      // Ignore storage quota / private mode
     }
   }
 
@@ -184,9 +208,7 @@
     el.toast.textContent = msg;
     el.toast.classList.remove("hidden");
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      el.toast.classList.add("hidden");
-    }, 2800);
+    toastTimer = setTimeout(() => el.toast.classList.add("hidden"), 2800);
   }
 
   function clamp(val, low = -100, high = 100) {
@@ -213,9 +235,7 @@
   function safeUrl(url) {
     try {
       const parsed = new URL(String(url || ""), window.location.origin);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.href;
-      }
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.href;
     } catch (_err) {
       // Ignore malformed URLs
     }
@@ -264,6 +284,45 @@
     return `${mins}m ${secs}s`;
   }
 
+  // ---- Active Trading Session Clock (UTC) ----
+  function updateSessionClock() {
+    const now = new Date();
+    const day = now.getUTCDay(); // 0 Sun .. 6 Sat
+    const hr = now.getUTCHours();
+    const utcTime = now.toISOString().slice(11, 16) + " UTC";
+
+    const isWeekendClosed = (day === 5 && hr >= 22) || day === 6 || (day === 0 && hr < 22);
+    if (isWeekendClosed) {
+      // Compute next Sunday 22:00 UTC open
+      const nextOpen = new Date(now.getTime());
+      const daysUntilSun = day === 0 ? 0 : (7 - day);
+      nextOpen.setUTCDate(now.getUTCDate() + daysUntilSun);
+      nextOpen.setUTCHours(22, 0, 0, 0);
+      el.sessionPill.textContent = "WEEKEND CLOSED";
+      el.sessionPill.className = "session-pill";
+      el.sessionSub.textContent = `${utcTime} · Globex opens in ${formatDurationShort(nextOpen.getTime() - now.getTime())}`;
+      return;
+    }
+
+    if (hr >= 12 && hr < 16) {
+      el.sessionPill.textContent = "LDN / NY OVERLAP";
+      el.sessionPill.className = "session-pill overlap";
+      el.sessionSub.textContent = `${utcTime} · Peak XAU/USD liquidity window`;
+    } else if (hr >= 7 && hr < 12) {
+      el.sessionPill.textContent = "LONDON SESSION";
+      el.sessionPill.className = "session-pill active-session";
+      el.sessionSub.textContent = `${utcTime} · NY Overlap at 12:00 UTC`;
+    } else if (hr >= 16 && hr < 22) {
+      el.sessionPill.textContent = "NEW YORK SESSION";
+      el.sessionPill.className = "session-pill active-session";
+      el.sessionSub.textContent = `${utcTime} · Asia handover at 22:00 UTC`;
+    } else {
+      el.sessionPill.textContent = "ASIA SESSION";
+      el.sessionPill.className = "session-pill active-session";
+      el.sessionSub.textContent = `${utcTime} · London open at 07:00 UTC`;
+    }
+  }
+
   // ---- Theme Handling ----
   function applyTheme(theme) {
     const isLight = theme === "light";
@@ -283,7 +342,26 @@
     }
   }
 
-  // ---- Weighted Summary Engine (Client-side override for Custom Weights) ----
+  // ---- Tier 2 Tabbed Workspace ----
+  function setWorkspaceTab(tabName) {
+    const valid = ["pillars", "calendar", "news", "markets", "lab"];
+    const target = valid.includes(tabName) ? tabName : "pillars";
+    el.workspaceTabs.querySelectorAll("[data-ws-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-ws-tab") === target);
+    });
+    el.wsPanelPillars.classList.toggle("hidden", target !== "pillars");
+    el.wsPanelCalendar.classList.toggle("hidden", target !== "calendar");
+    el.wsPanelNews.classList.toggle("hidden", target !== "news");
+    el.wsPanelMarkets.classList.toggle("hidden", target !== "markets");
+    el.wsPanelLab.classList.toggle("hidden", target !== "lab");
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.wsTab, target);
+    } catch (_err) {
+      // Ignore
+    }
+  }
+
+  // ---- Weighted Macro Summary (supports Custom Weights) ----
   function hasCustomWeights() {
     return Object.keys(DEFAULT_WEIGHTS).some(
       (k) => Math.abs((Number(customWeights[k]) ?? DEFAULT_WEIGHTS[k]) - DEFAULT_WEIGHTS[k]) > 0.05
@@ -305,11 +383,7 @@
       const normW = totalW > 0 ? rawWeights[idx] / totalW : 1 / baseSignals.length;
       const weightPct = Math.round(normW * 1000) / 10;
       const contribution = Math.round(Number(s.score || 0) * normW * 10) / 10;
-      return {
-        ...s,
-        weightPct,
-        contribution,
-      };
+      return { ...s, weightPct, contribution };
     });
 
     const compositeScore =
@@ -326,25 +400,17 @@
     const topBulls = [...effectiveSignals]
       .filter((s) => Number(s.score) > 0 && s.weightPct > 0)
       .sort((a, b) => b.contribution - a.contribution)
-      .slice(0, 3);
+      .slice(0, 2);
     const topBears = [...effectiveSignals]
       .filter((s) => Number(s.score) < 0 && s.weightPct > 0)
       .sort((a, b) => a.contribution - b.contribution)
-      .slice(0, 3);
+      .slice(0, 2);
 
     const parts = [
-      `Composite Gold Fundamental Score is ${fmtSigned(compositeScore, 1)}/100 (${compositeBias}) across ${effectiveSignals.length} live macro pillars (${bullish} bullish, ${neutral} neutral, ${bearish} bearish).`,
+      `Macro Backdrop: ${fmtSigned(compositeScore, 1)}/100 (${compositeBias}) across ${effectiveSignals.length} pillars.`,
     ];
-    if (topBulls.length) {
-      parts.push(
-        "Primary tailwinds: " + topBulls.map((s) => `${s.name} (${fmtSigned(s.score, 0)})`).join(", ") + "."
-      );
-    }
-    if (topBears.length) {
-      parts.push(
-        "Primary headwinds: " + topBears.map((s) => `${s.name} (${fmtSigned(s.score, 0)})`).join(", ") + "."
-      );
-    }
+    if (topBulls.length) parts.push("Tailwinds: " + topBulls.map((s) => `${s.name.split(" (")[0]} (${fmtSigned(s.score, 0)})`).join(", ") + ".");
+    if (topBears.length) parts.push("Headwinds: " + topBears.map((s) => `${s.name.split(" (")[0]} (${fmtSigned(s.score, 0)})`).join(", ") + ".");
 
     return {
       ...base,
@@ -356,7 +422,6 @@
     };
   }
 
-  // ---- SVG Builders ----
   function buildSparklineSvg(values, width = 100, height = 34, color = "#f0b90b", fillArea = false) {
     const clean = (values || []).filter((v) => typeof v === "number" && Number.isFinite(v));
     if (clean.length < 2) {
@@ -390,61 +455,48 @@
     `;
   }
 
-  function buildGaugeSvg(score) {
-    const clamped = clamp(Number(score) || 0, -100, 100);
-    const angleDeg = (clamped / 100) * 90;
-    const angleRad = ((angleDeg - 90) * Math.PI) / 180;
-    const cx = 95;
-    const cy = 96;
-    const r = 72;
-    const nx = cx + (r - 12) * Math.cos(angleRad);
-    const ny = cy + (r - 12) * Math.sin(angleRad);
-    const scoreColor = clamped >= 12 ? "var(--bull)" : clamped <= -12 ? "var(--bear)" : "var(--neut)";
-
-    return `
-      <svg viewBox="0 0 190 124" width="100%" height="124">
-        <defs>
-          <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#ef4444" />
-            <stop offset="50%" stop-color="#94a3b8" />
-            <stop offset="100%" stop-color="#22c55e" />
-          </linearGradient>
-        </defs>
-        <path d="M 23 96 A 72 72 0 0 1 167 96" fill="none" stroke="var(--track-bg)" stroke-width="14" stroke-linecap="round" />
-        <path d="M 23 96 A 72 72 0 0 1 167 96" fill="none" stroke="url(#gaugeGrad)" stroke-width="10" stroke-linecap="round" opacity="0.88" />
-        <line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="var(--text-strong)" stroke-width="3" stroke-linecap="round" />
-        <circle cx="${cx}" cy="${cy}" r="6" fill="var(--gold)" />
-        <text x="${cx}" y="74" text-anchor="middle" fill="${scoreColor}" font-size="22" font-weight="800">${clamped > 0 ? "+" : ""}${clamped.toFixed(1)}</text>
-        <text x="20" y="116" text-anchor="middle" fill="var(--muted)" font-size="10">-100</text>
-        <text x="${cx}" y="116" text-anchor="middle" fill="var(--muted)" font-size="10">0</text>
-        <text x="170" y="116" text-anchor="middle" fill="var(--muted)" font-size="10">+100</text>
-      </svg>
-    `;
+  function applyCenteredScoreBar(barEl, score) {
+    const sVal = clamp(Number(score) || 0, -100, 100);
+    const absWidth = Math.min(50, Math.abs(sVal) / 2);
+    const leftPct = sVal >= 0 ? 50 : 50 - absWidth;
+    const color = sVal >= 12 ? "var(--bull)" : sVal <= -12 ? "var(--bear)" : "var(--neut)";
+    barEl.style.left = `${leftPct}%`;
+    barEl.style.width = `${absWidth}%`;
+    barEl.style.background = color;
   }
 
-  // ---- Core Section Renderers ----
+  // ---- Tier 1 Renderers ----
   function renderGoldHeadline(data) {
     const g = data.goldHeadline || {};
+    const levels = (data.intraday || {}).levels || {};
+
     el.spotSource.textContent = g.spotSource || "Unavailable";
     el.spotPrice.textContent = fmtNum(g.spotPrice, 2, "$");
     const cls = signClass(g.spotChange);
     el.spotChange.className = `spot-change ${cls}`;
-    if (g.spotChange !== null && g.spotChange !== undefined) {
-      el.spotChange.textContent = `${fmtSigned(g.spotChange, 2, "$")} (${fmtSigned(g.spotChangePct, 2, "", "%")})`;
-    } else {
-      el.spotChange.textContent = "—";
-    }
+    el.spotChange.textContent =
+      g.spotChange != null ? `${fmtSigned(g.spotChange, 2, "$")} (${fmtSigned(g.spotChangePct, 2, "", "%")})` : "—";
 
     if (g.bid != null && g.ask != null) {
-      const spread = g.ask - g.bid;
-      el.spotBbo.textContent = `Bid ${fmtNum(g.bid, 2, "$")} · Ask ${fmtNum(g.ask, 2, "$")} · Spread ${fmtNum(spread, 2, "$")}`;
+      el.spotBbo.textContent = `Bid ${fmtNum(g.bid, 2, "$")} · Ask ${fmtNum(g.ask, 2, "$")} · Spread ${fmtNum(g.ask - g.bid, 2, "$")}`;
     } else {
       el.spotBbo.textContent = "Institutional BBO: —";
     }
 
     const seriesVals = (g.series || []).map((pt) => pt.v);
-    const chartColor = cls === "neg" ? "#ef4444" : "#f0b90b";
-    el.goldMainChart.innerHTML = buildSparklineSvg(seriesVals, 300, 92, chartColor, true);
+    el.goldMainChart.innerHTML = buildSparklineSvg(seriesVals, 280, 78, cls === "neg" ? "#ef4444" : "#f0b90b", true);
+
+    // Intraday Range Bar & Classic Pivots
+    el.dayLowVal.textContent = fmtNum(levels.dayLow, 2, "$");
+    el.dayHighVal.textContent = fmtNum(levels.dayHigh, 2, "$");
+    const rPct = levels.rangePct != null ? clamp(Number(levels.rangePct), 0, 100) : 50;
+    el.rangePctLabel.textContent = levels.rangePct != null ? `Day Range · ${rPct.toFixed(0)}%` : "Day Range";
+    el.rangeFill.style.width = `${rPct}%`;
+    el.rangeMarker.style.left = `${rPct}%`;
+    el.pivotS1.textContent = fmtNum(levels.s1, 2, "$");
+    el.pivotP.textContent = fmtNum(levels.pivot, 2, "$");
+    el.pivotR1.textContent = fmtNum(levels.r1, 2, "$");
+    el.prevCloseVal.textContent = fmtNum(levels.prevClose, 2, "$");
 
     el.futuresPrice.textContent = fmtNum(g.futuresPrice, 2, "$");
     el.efpBasis.textContent = fmtSigned(g.efpBasis, 2, "$");
@@ -453,35 +505,66 @@
     el.goldSilverRatio.textContent = g.goldSilverRatio != null ? `${fmtNum(g.goldSilverRatio, 2)}x` : "—";
   }
 
-  function renderSummary(data) {
+  function renderIntradayAndSummary(data) {
+    const intra = data.intraday || {};
     const summary = computeEffectiveSummary(data);
-    const score = summary.compositeScore ?? 0;
-    const bias = summary.compositeBias || "Neutral";
-    el.compositeBiasPill.textContent = bias;
-    el.compositeBiasPill.className = `bias-pill ${biasSlug(bias)}`;
-    el.compositeGauge.innerHTML = buildGaugeSvg(score);
+
+    // Intraday Pulse
+    const pScore = Number(intra.pulseScore ?? 0);
+    const pBias = intra.pulseBias || biasLabel(pScore);
+    el.pulseBiasPill.textContent = pBias;
+    el.pulseBiasPill.className = `bias-pill ${biasSlug(pBias)}`;
+    el.pulseScoreVal.textContent = fmtSigned(pScore, 1);
+    el.pulseScoreVal.className = `big-score ${pScore >= 12 ? "pos" : pScore <= -12 ? "neg" : "neu"}`;
+    applyCenteredScoreBar(el.pulseScoreBar, pScore);
+
+    // Macro Backdrop
+    const mScore = Number(summary.compositeScore ?? 0);
+    const mBias = summary.compositeBias || "Neutral";
+    el.compositeBiasPill.textContent = mBias;
+    el.compositeBiasPill.className = `bias-pill ${biasSlug(mBias)}`;
+    el.macroScoreVal.textContent = fmtSigned(mScore, 1);
+    el.macroScoreVal.className = `big-score ${mScore >= 12 ? "pos" : mScore <= -12 ? "neg" : "neu"}`;
+    applyCenteredScoreBar(el.macroScoreBar, mScore);
 
     const counts = summary.counts || {};
-    el.bullCount.textContent = `${counts.bullish ?? 0} Bullish`;
-    el.neutCount.textContent = `${counts.neutral ?? 0} Neutral`;
-    el.bearCount.textContent = `${counts.bearish ?? 0} Bearish`;
-    el.summaryNarrative.textContent = summary.narrative || "No summary available.";
-    el.coverageText.textContent = `${summary.coverageCount ?? 0} / ${summary.expectedPillars ?? 8}`;
-
+    el.macroTallyLine.textContent = `${counts.bullish ?? 0} Bull · ${counts.neutral ?? 0} Neut · ${counts.bearish ?? 0} Bear`;
     el.customWeightBadge.classList.toggle("hidden", !hasCustomWeights());
 
+    // Live Divergence Detector
+    const div = intra.divergence || { status: "Range / Mixed", tone: "neut", detail: "—" };
+    el.divergenceBox.className = `divergence-box ${div.tone || "neut"}`;
+    el.divergenceStatus.textContent = div.status || "Range / Mixed";
+    el.divergenceDetail.textContent = div.detail || "";
+
+    // 4 Live Intraday Driver Tiles
+    const iDrivers = intra.drivers || [];
+    el.intradayDriversGrid.innerHTML = iDrivers
+      .map((d) => {
+        const cCls = signClass(d.changePct);
+        return `
+          <div class="idriver-tile">
+            <div class="idriver-top">
+              <span>${escapeHtml(d.label)}</span>
+              <span class="effect-dot ${escapeHtml(d.goldEffect || "neut")}" title="Gold directional impact"></span>
+            </div>
+            <div class="idriver-val">${escapeHtml(d.value)}</div>
+            <div class="idriver-chg ${cCls}">${fmtSigned(d.changePct, 2, "", "%")}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    // Tier 2 Pillars Tab
     const signals = summary.signals || [];
-    if (signals.length) {
-      el.summationChips.innerHTML = signals
-        .map((s) => {
-          const contrib = Number(s.contribution || 0);
-          const cCls = signClass(contrib);
-          return `<span class="sum-chip">${escapeHtml(s.name.split(" (")[0])}: <strong class="${cCls}">${fmtSigned(contrib, 1)} pts</strong></span>`;
-        })
-        .join("");
-    } else {
-      el.summationChips.innerHTML = "";
-    }
+    el.tabPillarsCount.textContent = String(signals.length);
+    el.summaryNarrative.textContent = summary.narrative || "No summary available.";
+    el.summationChips.innerHTML = signals
+      .map((s) => {
+        const contrib = Number(s.contribution || 0);
+        return `<span class="sum-chip">${escapeHtml(s.name.split(" (")[0])}: <strong class="${signClass(contrib)}">${fmtSigned(contrib, 1)}</strong></span>`;
+      })
+      .join("");
 
     if (!signals.length) {
       el.driversGrid.innerHTML = `<p class="empty-msg">No fundamental drivers available yet.</p>`;
@@ -503,7 +586,7 @@
                 <div class="driver-cat">${escapeHtml(s.category)}</div>
                 <div class="driver-name">${escapeHtml(s.name)}</div>
               </div>
-              <span class="driver-weight">${fmtNum(s.weightPct, 0, "", "%")} wt (${fmtSigned(contrib, 1)})</span>
+              <span class="driver-weight">${fmtNum(s.weightPct, 0, "", "%")} (${fmtSigned(contrib, 1)})</span>
             </div>
             <div class="driver-metrics">
               <span class="driver-val">${escapeHtml(s.value)}</span>
@@ -516,7 +599,6 @@
               </div>
               <span class="score-num ${scoreCls}">${sVal > 0 ? "+" : ""}${sVal.toFixed(0)}</span>
             </div>
-            <p class="driver-rationale">${escapeHtml(s.rationale)}</p>
             <div class="driver-foot">
               <span>${escapeHtml(s.source)}</span>
               <span>${escapeHtml(s.freshness)}</span>
@@ -527,7 +609,7 @@
       .join("");
   }
 
-  // ---- Gold Economic Calendar ----
+  // ---- Calendar Tab & Top Catalyst Pill ----
   function updateNextCatalystCountdown() {
     const cal = (latestData && latestData.calendar) || {};
     const events = cal.events || [];
@@ -538,21 +620,25 @@
     });
     const nextEv = upcoming.find((ev) => ev.impact === "High") || upcoming[0];
     if (!nextEv) {
-      el.nextCatalystPill.textContent = "Next: No upcoming events this week";
+      el.nextCatalystPill.textContent = "Next: None scheduled";
+      el.topCatalystBtn.textContent = "Calendar";
       return;
     }
-    const diff = Date.parse(nextEv.timestampUtc) - now;
-    el.nextCatalystPill.textContent = `Next: ${nextEv.title} in ${formatDurationShort(diff)}`;
+    const diffStr = formatDurationShort(Date.parse(nextEv.timestampUtc) - now);
+    el.nextCatalystPill.textContent = `Next: ${nextEv.title} in ${diffStr}`;
+    const shortTitle = nextEv.title.replace(/\s*\([^)]*\)/g, "");
+    el.topCatalystBtn.textContent = `${shortTitle} · ${diffStr}`;
   }
 
   function renderCalendar(data) {
     const cal = (data && data.calendar) || {};
     const allEvents = cal.events || [];
-    el.calSourceTag.textContent = cal.source || "Weekly USD";
+    el.tabCalCount.textContent = String(allEvents.length);
+    el.calSourceTag.textContent = cal.source || "USD Macro";
     updateNextCatalystCountdown();
 
     if (!allEvents.length) {
-      el.calendarList.innerHTML = `<p class="empty-msg">Weekly USD economic calendar feed unavailable right now.</p>`;
+      el.calendarList.innerHTML = `<p class="empty-msg">Economic calendar feed unavailable right now.</p>`;
       return;
     }
 
@@ -607,11 +693,196 @@
       .join("");
   }
 
-  // ---- Strategy Lab: Custom Pillar Weight Sliders ----
+  // ---- News Tab (High-Signal Only by default) ----
+  function renderNews(data) {
+    const news = (data && data.news) || {};
+    const allItems = news.items || [];
+    const signalItems = allItems.filter((n) => n.sentiment === "Bullish" || n.sentiment === "Bearish");
+    const items = activeNewsFilter === "signal" && signalItems.length ? signalItems : allItems;
+
+    el.tabNewsCount.textContent = String(signalItems.length || allItems.length);
+    const avg = news.averageSentiment;
+    el.newsToneBadge.textContent = avg !== undefined ? `Avg Tone: ${fmtSigned(avg, 2)} (${signalItems.length} signal)` : "Tone: —";
+
+    if (!items.length) {
+      el.newsList.innerHTML = `<p class="empty-msg">No live Gold/Macro headlines fetched.</p>`;
+      return;
+    }
+
+    el.newsList.innerHTML = items
+      .map((n) => {
+        const slug = biasSlug(n.sentiment);
+        return `
+          <a class="news-item" href="${escapeHtml(safeUrl(n.link))}" target="_blank" rel="noopener noreferrer">
+            <div>
+              <div class="news-title">${escapeHtml(n.title)}</div>
+              <div class="news-meta">${escapeHtml(n.publisher)} · ${escapeHtml(n.pubDate)}</div>
+            </div>
+            <span class="sent-tag ${slug}">${escapeHtml(n.sentiment)}</span>
+          </a>
+        `;
+      })
+      .join("");
+  }
+
+  // ---- Markets, Macro & COT Tab ----
+  function renderCrossAssets(data) {
+    const markets = data.markets || {};
+    const order = [
+      { sym: "DX-Y.NYB", prefix: "", suffix: "", dec: 2 },
+      { sym: "^TNX", prefix: "", suffix: "%", dec: 2 },
+      { sym: "^IRX", prefix: "", suffix: "%", dec: 2 },
+      { sym: "TIP", prefix: "$", suffix: "", dec: 2 },
+      { sym: "^VIX", prefix: "", suffix: "", dec: 2 },
+      { sym: "^GSPC", prefix: "", suffix: "", dec: 2 },
+      { sym: "CL=F", prefix: "$", suffix: "", dec: 2 },
+      { sym: "GLD", prefix: "$", suffix: "", dec: 2 },
+      { sym: "GDX", prefix: "$", suffix: "", dec: 2 },
+      { sym: "SI=F", prefix: "$", suffix: "", dec: 2 },
+    ];
+
+    el.crossAssetBody.innerHTML = order
+      .map((item) => {
+        const q = markets[item.sym];
+        if (!q) {
+          return `<tr><td><span class="asset-name">${escapeHtml(item.sym)}</span></td><td colspan="3" class="neu">Unavailable</td></tr>`;
+        }
+        const cls = signClass(q.changePct);
+        const color = cls === "pos" ? "#22c55e" : cls === "neg" ? "#ef4444" : "#94a3b8";
+        const vals = (q.series || []).map((pt) => pt.v);
+        return `
+          <tr>
+            <td>
+              <span class="asset-name">${escapeHtml(q.label || q.shortName || item.sym)}</span>
+              <span class="asset-sym">${escapeHtml(item.sym)}</span>
+            </td>
+            <td><strong>${fmtNum(q.price, item.dec, item.prefix, item.suffix)}</strong></td>
+            <td class="${cls}">${fmtSigned(q.changePct, 2, "", "%")}</td>
+            <td style="width:100px;">${buildSparklineSvg(vals, 96, 26, color, false)}</td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  function renderMacro(data) {
+    const macro = data.macro || {};
+    const derived = data.derivedMacro || {};
+    const items = [
+      {
+        title: "10Y TIPS Real Yield",
+        val: fmtNum((macro.REAL10Y || {}).value, 2, "", "%"),
+        sub: `d/d ${fmtSigned((macro.REAL10Y || {}).delta, 2, "", "%")} · ${(macro.REAL10Y || {}).date || "—"}`,
+        history: ((macro.REAL10Y || {}).history || []).map((h) => h.value),
+        color: "#f0b90b",
+      },
+      {
+        title: "10Y Breakeven",
+        val: fmtNum((macro.BREAKEVEN10Y || {}).value, 2, "", "%"),
+        sub: `d/d ${fmtSigned((macro.BREAKEVEN10Y || {}).delta, 2, "", "%")} · ${(macro.BREAKEVEN10Y || {}).date || "—"}`,
+        history: ((macro.BREAKEVEN10Y || {}).history || []).map((h) => h.value),
+        color: "#38bdf8",
+      },
+      {
+        title: "1M T-Bill Policy",
+        val: fmtNum((macro.NOM1M || {}).value, 2, "", "%"),
+        sub: `d/d ${fmtSigned((macro.NOM1M || {}).delta, 2, "", "%")} · ${(macro.NOM1M || {}).date || "—"}`,
+        history: ((macro.NOM1M || {}).history || []).map((h) => h.value),
+        color: "#a78bfa",
+      },
+      {
+        title: "US 2s10s Curve",
+        val: fmtSigned(derived.curve2s10s, 2, "", "%"),
+        sub: `10Y ${fmtNum((macro.NOM10Y || {}).value, 2, "", "%")} vs 2Y ${fmtNum((macro.NOM2Y || {}).value, 2, "", "%")}`,
+        history: ((macro.NOM10Y || {}).history || []).map((h) => h.value),
+        color: "#22c55e",
+      },
+      {
+        title: "US CPI (YoY)",
+        val: fmtNum((macro.CPI_HEADLINE || {}).yoyPct, 2, "", "%"),
+        sub: `m/m ${fmtSigned((macro.CPI_HEADLINE || {}).momPct, 2, "", "%")} · ${(macro.CPI_HEADLINE || {}).date || "—"}`,
+        history: ((macro.CPI_HEADLINE || {}).history || []).map((h) => h.value),
+        color: "#fb923c",
+      },
+      {
+        title: "US Core CPI (YoY)",
+        val: fmtNum((macro.CPI_CORE || {}).yoyPct, 2, "", "%"),
+        sub: `m/m ${fmtSigned((macro.CPI_CORE || {}).momPct, 2, "", "%")} · ${(macro.CPI_CORE || {}).date || "—"}`,
+        history: ((macro.CPI_CORE || {}).history || []).map((h) => h.value),
+        color: "#f472b6",
+      },
+    ];
+
+    el.macroGrid.innerHTML = items
+      .map(
+        (m) => `
+        <div class="macro-card">
+          <div>
+            <div class="macro-title">${escapeHtml(m.title)}</div>
+            <div class="macro-val">${escapeHtml(m.val)}</div>
+            <div class="macro-sub">${escapeHtml(m.sub)}</div>
+          </div>
+          <div class="macro-spark">${buildSparklineSvg(m.history, 84, 34, m.color, true)}</div>
+        </div>
+      `
+      )
+      .join("");
+  }
+
+  function renderCot(data) {
+    const cot = data.cot || {};
+    const latest = cot.latest;
+    if (!latest) {
+      el.cotDateTag.textContent = "Unavailable";
+      el.cotContent.innerHTML = `<p class="empty-msg">CFTC COT positioning data could not be loaded.</p>`;
+      return;
+    }
+
+    el.cotDateTag.textContent = `Report: ${latest.date || "Weekly"}`;
+    const wow = cot.wowNetSpecChange;
+    const hist = cot.history || [];
+    const maxAbs = Math.max(1, ...hist.map((h) => Math.abs(h.netSpeculative || 0)));
+
+    const barsHtml = hist
+      .map((h) => {
+        const val = h.netSpeculative || 0;
+        const pct = Math.max(8, Math.round((Math.abs(val) / maxAbs) * 100));
+        const barColor = val >= 0 ? "var(--gold)" : "var(--bear)";
+        return `
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:0.74rem;">
+            <span style="width:76px;color:var(--muted);font-variant-numeric:tabular-nums;">${escapeHtml(h.date)}</span>
+            <div style="flex:1;height:7px;background:var(--track-bg);border-radius:999px;overflow:hidden;">
+              <div style="width:${pct}%;height:100%;background:${barColor};border-radius:999px;"></div>
+            </div>
+            <span style="width:70px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${fmtNum(val, 0)}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    el.cotContent.innerHTML = `
+      <div class="cot-kpis">
+        <div class="mini-kpi">
+          <span class="label">Net Spec Long</span>
+          <span class="val">${fmtNum(latest.netSpeculative, 0)}</span>
+        </div>
+        <div class="mini-kpi">
+          <span class="label">W/W Change</span>
+          <span class="val ${signClass(wow)}">${fmtSigned(wow, 0)}</span>
+        </div>
+        <div class="mini-kpi">
+          <span class="label">Open Interest</span>
+          <span class="val">${fmtNum(latest.openInterest, 0)}</span>
+        </div>
+      </div>
+      <div class="cot-chart-box">${barsHtml}</div>
+    `;
+  }
+
+  // ---- Strategy Lab (Weights, What-If Simulator, Alerts) ----
   function renderWeightSliders(data) {
     const signals = ((data && data.summary) || {}).signals || [];
     if (!signals.length) return;
-
     const totalRaw = signals.reduce((acc, s) => acc + Math.max(0, Number(customWeights[s.id] ?? DEFAULT_WEIGHTS[s.id] ?? 10)), 0);
 
     el.weightSlidersList.innerHTML = signals
@@ -636,7 +907,7 @@
         customWeights[id] = Number(e.target.value);
         saveJsonStorage(STORAGE_KEYS.weights, customWeights);
         if (latestData) {
-          renderSummary(latestData);
+          renderIntradayAndSummary(latestData);
           updateWeightLabels(latestData);
           updateSimulatorOutput();
         }
@@ -651,17 +922,14 @@
       const lbl = document.getElementById(`wval_${s.id}`);
       if (!lbl) return;
       const raw = Number(customWeights[s.id] ?? DEFAULT_WEIGHTS[s.id] ?? 10);
-      const normPct = totalRaw > 0 ? (raw / totalRaw) * 100 : 0;
-      lbl.textContent = `${normPct.toFixed(1)}%`;
+      lbl.textContent = `${(totalRaw > 0 ? (raw / totalRaw) * 100 : 0).toFixed(1)}%`;
     });
   }
 
-  // ---- Strategy Lab: What-If Macro Simulator ----
   function syncSimStateFromLive(data) {
     const macro = (data && data.macro) || {};
     const markets = (data && data.markets) || {};
     const news = (data && data.news) || {};
-
     simState = {
       realYield: Number((macro.REAL10Y || {}).value ?? 2.0),
       dxyLevel: Number((markets["DX-Y.NYB"] || {}).price ?? 103.0),
@@ -771,7 +1039,6 @@
     el.simBiasPill.className = `bias-pill ${biasSlug(simBias)}`;
   }
 
-  // ---- Strategy Lab: Price & Score Alerts ----
   function syncAlertsUiFromConfig() {
     el.alertSpotAbove.value = alertConfig.spotAbove ?? "";
     el.alertSpotBelow.value = alertConfig.spotBelow ?? "";
@@ -779,11 +1046,10 @@
     el.alertScoreBelow.value = alertConfig.scoreBelow ?? "";
     el.alertSoundToggle.checked = Boolean(alertConfig.sound);
     el.alertBrowserNotifToggle.checked = Boolean(alertConfig.browserNotif);
-
     const activeCount = ["spotAbove", "spotBelow", "scoreAbove", "scoreBelow"].filter(
       (k) => alertConfig[k] !== "" && alertConfig[k] !== null && alertConfig[k] !== undefined
     ).length;
-    el.alertsActiveBadge.textContent = activeCount > 0 ? `${activeCount} Active` : "Alerts Off";
+    el.alertsActiveBadge.textContent = activeCount > 0 ? `${activeCount} On` : "Off";
   }
 
   function playAlertChime() {
@@ -808,20 +1074,17 @@
   }
 
   function fireAlert(message) {
-    const nowStr = new Date().toLocaleTimeString();
-    alertHistory.unshift({ time: nowStr, message });
+    alertHistory.unshift({ time: new Date().toLocaleTimeString(), message });
     if (alertHistory.length > 8) alertHistory.pop();
-
     el.alertBannerText.textContent = message;
     el.alertBanner.classList.remove("hidden");
     renderAlertHistory();
-
     if (alertConfig.sound) playAlertChime();
     if (alertConfig.browserNotif && "Notification" in window && Notification.permission === "granted") {
       try {
         new Notification("Gold Fundamental Terminal Alert", { body: message, icon: "/static/icon.svg" });
       } catch (_err) {
-        // Ignore notification errors
+        // Ignore
       }
     }
   }
@@ -845,8 +1108,7 @@
 
   function evaluateAlerts(data) {
     const spot = Number((data.goldHeadline || {}).spotPrice);
-    const eff = computeEffectiveSummary(data);
-    const score = Number(eff.compositeScore);
+    const pulse = Number((data.intraday || {}).pulseScore);
 
     const rules = [
       {
@@ -863,15 +1125,15 @@
       },
       {
         key: "scoreAbove",
-        active: alertConfig.scoreAbove !== "" && Number.isFinite(score),
-        triggered: score >= Number(alertConfig.scoreAbove),
-        msg: `Composite Score reached ${fmtSigned(score, 1)} (>= ${alertConfig.scoreAbove})`,
+        active: alertConfig.scoreAbove !== "" && Number.isFinite(pulse),
+        triggered: pulse >= Number(alertConfig.scoreAbove),
+        msg: `Intraday Pulse reached ${fmtSigned(pulse, 1)} (>= ${alertConfig.scoreAbove})`,
       },
       {
         key: "scoreBelow",
-        active: alertConfig.scoreBelow !== "" && Number.isFinite(score),
-        triggered: score <= Number(alertConfig.scoreBelow),
-        msg: `Composite Score dropped to ${fmtSigned(score, 1)} (<= ${alertConfig.scoreBelow})`,
+        active: alertConfig.scoreBelow !== "" && Number.isFinite(pulse),
+        triggered: pulse <= Number(alertConfig.scoreBelow),
+        msg: `Intraday Pulse dropped to ${fmtSigned(pulse, 1)} (<= ${alertConfig.scoreBelow})`,
       },
     ];
 
@@ -889,190 +1151,6 @@
     });
   }
 
-  // ---- Cross-Assets, Macro, COT, News & Errors ----
-  function renderCrossAssets(data) {
-    const markets = data.markets || {};
-    const order = [
-      { sym: "DX-Y.NYB", prefix: "", suffix: "", dec: 2 },
-      { sym: "^TNX", prefix: "", suffix: "%", dec: 2 },
-      { sym: "^IRX", prefix: "", suffix: "%", dec: 2 },
-      { sym: "TIP", prefix: "$", suffix: "", dec: 2 },
-      { sym: "^VIX", prefix: "", suffix: "", dec: 2 },
-      { sym: "^GSPC", prefix: "", suffix: "", dec: 2 },
-      { sym: "CL=F", prefix: "$", suffix: "", dec: 2 },
-      { sym: "GLD", prefix: "$", suffix: "", dec: 2 },
-      { sym: "GDX", prefix: "$", suffix: "", dec: 2 },
-      { sym: "SI=F", prefix: "$", suffix: "", dec: 2 },
-    ];
-
-    el.crossAssetBody.innerHTML = order
-      .map((item) => {
-        const q = markets[item.sym];
-        if (!q) {
-          return `<tr><td><span class="asset-name">${escapeHtml(item.sym)}</span></td><td colspan="3" class="neu">Unavailable</td></tr>`;
-        }
-        const cls = signClass(q.changePct);
-        const color = cls === "pos" ? "#22c55e" : cls === "neg" ? "#ef4444" : "#94a3b8";
-        const vals = (q.series || []).map((pt) => pt.v);
-        return `
-          <tr>
-            <td>
-              <span class="asset-name">${escapeHtml(q.label || q.shortName || item.sym)}</span>
-              <span class="asset-sym">${escapeHtml(item.sym)}</span>
-            </td>
-            <td><strong>${fmtNum(q.price, item.dec, item.prefix, item.suffix)}</strong></td>
-            <td class="${cls}">${fmtSigned(q.changePct, 2, "", "%")}</td>
-            <td style="width:110px;">${buildSparklineSvg(vals, 100, 28, color, false)}</td>
-          </tr>
-        `;
-      })
-      .join("");
-  }
-
-  function renderMacro(data) {
-    const macro = data.macro || {};
-    const derived = data.derivedMacro || {};
-    const items = [
-      {
-        title: "10Y TIPS Real Yield",
-        val: fmtNum((macro.REAL10Y || {}).value, 2, "", "%"),
-        sub: `d/d ${fmtSigned((macro.REAL10Y || {}).delta, 2, "", "%")} · ${(macro.REAL10Y || {}).date || "—"}`,
-        history: ((macro.REAL10Y || {}).history || []).map((h) => h.value),
-        color: "#f0b90b",
-      },
-      {
-        title: "10Y Breakeven Inflation",
-        val: fmtNum((macro.BREAKEVEN10Y || {}).value, 2, "", "%"),
-        sub: `d/d ${fmtSigned((macro.BREAKEVEN10Y || {}).delta, 2, "", "%")} · ${(macro.BREAKEVEN10Y || {}).date || "—"}`,
-        history: ((macro.BREAKEVEN10Y || {}).history || []).map((h) => h.value),
-        color: "#38bdf8",
-      },
-      {
-        title: "1M T-Bill (Policy Anchor)",
-        val: fmtNum((macro.NOM1M || {}).value, 2, "", "%"),
-        sub: `d/d ${fmtSigned((macro.NOM1M || {}).delta, 2, "", "%")} · ${(macro.NOM1M || {}).date || "—"}`,
-        history: ((macro.NOM1M || {}).history || []).map((h) => h.value),
-        color: "#a78bfa",
-      },
-      {
-        title: "US 2s10s Yield Curve",
-        val: fmtSigned(derived.curve2s10s, 2, "", "%"),
-        sub: `10Y ${fmtNum((macro.NOM10Y || {}).value, 2, "", "%")} vs 2Y ${fmtNum((macro.NOM2Y || {}).value, 2, "", "%")}`,
-        history: ((macro.NOM10Y || {}).history || []).map((h) => h.value),
-        color: "#22c55e",
-      },
-      {
-        title: "US CPI Inflation (YoY)",
-        val: fmtNum((macro.CPI_HEADLINE || {}).yoyPct, 2, "", "%"),
-        sub: `m/m ${fmtSigned((macro.CPI_HEADLINE || {}).momPct, 2, "", "%")} · ${(macro.CPI_HEADLINE || {}).date || "—"}`,
-        history: ((macro.CPI_HEADLINE || {}).history || []).map((h) => h.value),
-        color: "#fb923c",
-      },
-      {
-        title: "US Core CPI (YoY)",
-        val: fmtNum((macro.CPI_CORE || {}).yoyPct, 2, "", "%"),
-        sub: `m/m ${fmtSigned((macro.CPI_CORE || {}).momPct, 2, "", "%")} · ${(macro.CPI_CORE || {}).date || "—"}`,
-        history: ((macro.CPI_CORE || {}).history || []).map((h) => h.value),
-        color: "#f472b6",
-      },
-    ];
-
-    el.macroGrid.innerHTML = items
-      .map(
-        (m) => `
-        <div class="macro-card">
-          <div>
-            <div class="macro-title">${escapeHtml(m.title)}</div>
-            <div class="macro-val">${escapeHtml(m.val)}</div>
-            <div class="macro-sub">${escapeHtml(m.sub)}</div>
-          </div>
-          <div class="macro-spark">${buildSparklineSvg(m.history, 92, 36, m.color, true)}</div>
-        </div>
-      `
-      )
-      .join("");
-  }
-
-  function renderCot(data) {
-    const cot = data.cot || {};
-    const latest = cot.latest;
-    if (!latest) {
-      el.cotDateTag.textContent = "Unavailable";
-      el.cotContent.innerHTML = `<p class="empty-msg">CFTC COT positioning data could not be loaded.</p>`;
-      return;
-    }
-
-    el.cotDateTag.textContent = `Report: ${latest.date || "Weekly"}`;
-    const wow = cot.wowNetSpecChange;
-    const hist = cot.history || [];
-    const maxAbs = Math.max(1, ...hist.map((h) => Math.abs(h.netSpeculative || 0)));
-
-    const barsHtml = hist
-      .map((h) => {
-        const val = h.netSpeculative || 0;
-        const pct = Math.max(8, Math.round((Math.abs(val) / maxAbs) * 100));
-        const barColor = val >= 0 ? "var(--gold)" : "var(--bear)";
-        return `
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:0.75rem;">
-            <span style="width:78px;color:var(--muted);font-variant-numeric:tabular-nums;">${escapeHtml(h.date)}</span>
-            <div style="flex:1;height:8px;background:var(--track-bg);border-radius:999px;overflow:hidden;">
-              <div style="width:${pct}%;height:100%;background:${barColor};border-radius:999px;"></div>
-            </div>
-            <span style="width:74px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${fmtNum(val, 0)}</span>
-          </div>
-        `;
-      })
-      .join("");
-
-    el.cotContent.innerHTML = `
-      <div class="cot-kpis">
-        <div class="mini-kpi">
-          <span class="label">Non-Comm Net Long</span>
-          <span class="val">${fmtNum(latest.netSpeculative, 0)}</span>
-        </div>
-        <div class="mini-kpi">
-          <span class="label">W/W Spec Change</span>
-          <span class="val ${signClass(wow)}">${fmtSigned(wow, 0)}</span>
-        </div>
-        <div class="mini-kpi">
-          <span class="label">Open Interest</span>
-          <span class="val">${fmtNum(latest.openInterest, 0)}</span>
-        </div>
-      </div>
-      <div class="cot-chart-box">
-        <div style="font-size:0.74rem;color:var(--muted);margin-bottom:8px;">6-Week Speculative Net Positioning (Contracts)</div>
-        ${barsHtml}
-      </div>
-    `;
-  }
-
-  function renderNews(data) {
-    const news = data.news || {};
-    const items = news.items || [];
-    const avg = news.averageSentiment;
-    el.newsToneBadge.textContent = avg !== undefined ? `Avg Tone: ${fmtSigned(avg, 2)}` : "Sentiment: —";
-
-    if (!items.length) {
-      el.newsList.innerHTML = `<p class="empty-msg">No live Gold/Macro headlines fetched.</p>`;
-      return;
-    }
-
-    el.newsList.innerHTML = items
-      .map((n) => {
-        const slug = biasSlug(n.sentiment);
-        return `
-          <a class="news-item" href="${escapeHtml(safeUrl(n.link))}" target="_blank" rel="noopener noreferrer">
-            <div>
-              <div class="news-title">${escapeHtml(n.title)}</div>
-              <div class="news-meta">${escapeHtml(n.publisher)} · ${escapeHtml(n.pubDate)}</div>
-            </div>
-            <span class="sent-tag ${slug}">${escapeHtml(n.sentiment)}</span>
-          </a>
-        `;
-      })
-      .join("");
-  }
-
   function renderErrors(data) {
     const errors = data.errors || [];
     if (!errors.length) {
@@ -1080,7 +1158,7 @@
       el.diagnosticsCard.classList.add("hidden");
       return;
     }
-    el.feedWarningBadge.textContent = `${errors.length} feed notice${errors.length > 1 ? "s" : ""}`;
+    el.feedWarningBadge.textContent = `${errors.length} notice${errors.length > 1 ? "s" : ""}`;
     el.feedWarningBadge.classList.remove("hidden");
     el.diagnosticsCard.classList.remove("hidden");
     el.errorList.innerHTML = errors
@@ -1088,35 +1166,33 @@
       .join("");
   }
 
-  // ---- Copy Daily Brief & Export CSV ----
+  // ---- Copy Brief & Export CSV ----
   async function copyDailyBrief() {
     if (!latestData) {
-      showToast("Wait for initial data sync first.");
+      showToast("Wait for initial sync first.");
       return;
     }
     const g = latestData.goldHeadline || {};
+    const intra = latestData.intraday || {};
+    const lv = intra.levels || {};
+    const div = intra.divergence || {};
     const s = computeEffectiveSummary(latestData);
-    const d = latestData.derivedMacro || {};
     const cal = latestData.calendar || {};
     const nextEv = cal.nextEvent;
 
     const lines = [
-      `GOLD (XAU/USD) FUNDAMENTAL BRIEF — ${new Date(latestData.timestampUtc || Date.now()).toLocaleString()}`,
-      `Spot XAU/USD: ${fmtNum(g.spotPrice, 2, "$")} (${fmtSigned(g.spotChange, 2, "$")} / ${fmtSigned(g.spotChangePct, 2, "", "%")}) | Futures: ${fmtNum(g.futuresPrice, 2, "$")} | GSR: ${fmtNum(g.goldSilverRatio, 2)}x`,
-      `Composite Score: ${fmtSigned(s.compositeScore, 1)}/100 (${s.compositeBias})${hasCustomWeights() ? " [Custom Weights]" : ""}`,
-      `Summary: ${s.narrative}`,
-      `Key Macro: 10Y Real Yield ${fmtNum(d.realYield10Y, 2, "", "%")} | 10Y Breakeven ${fmtNum(d.breakeven10Y, 2, "", "%")} | US CPI ${fmtNum(d.cpiYoY, 2, "", "%")} | Core CPI ${fmtNum(d.coreCpiYoY, 2, "", "%")} | 2s10s ${fmtSigned(d.curve2s10s, 2, "", "%")}`,
-      nextEv ? `Next USD Catalyst: ${nextEv.title} (${nextEv.impact}) @ ${new Date(nextEv.timestampUtc).toLocaleString()} | Fcst ${nextEv.forecast} vs Prev ${nextEv.previous}` : "",
-      "Pillars:",
-      ...(s.signals || []).map(
-        (sig) => `  - ${sig.name}: ${sig.value} | Score ${fmtSigned(sig.score, 0)} | Wt ${sig.weightPct}% (${fmtSigned(sig.contribution, 1)} pts)`
-      ),
+      `GOLD (XAU/USD) INTRADAY BRIEF — ${el.sessionPill.textContent} · ${new Date(latestData.timestampUtc || Date.now()).toLocaleString()}`,
+      `Spot: ${fmtNum(g.spotPrice, 2, "$")} (${fmtSigned(g.spotChange, 2, "$")} / ${fmtSigned(g.spotChangePct, 2, "", "%")}) | Bid/Ask: ${fmtNum(g.bid, 2, "$")} / ${fmtNum(g.ask, 2, "$")}`,
+      `Levels: Day ${fmtNum(lv.dayLow, 2, "$")}–${fmtNum(lv.dayHigh, 2, "$")} | S1 ${fmtNum(lv.s1, 2, "$")} · Pivot ${fmtNum(lv.pivot, 2, "$")} · R1 ${fmtNum(lv.r1, 2, "$")}`,
+      `Intraday Pulse: ${fmtSigned(intra.pulseScore, 1)} (${intra.pulseBias}) | Macro Backdrop: ${fmtSigned(s.compositeScore, 1)} (${s.compositeBias})`,
+      `Alignment: ${div.status} — ${div.detail}`,
+      nextEv ? `Next USD Catalyst: ${nextEv.title} (${nextEv.impact}) @ ${new Date(nextEv.timestampUtc).toLocaleString()}` : "",
     ].filter(Boolean);
 
     const text = lines.join("\n");
     try {
       await navigator.clipboard.writeText(text);
-      showToast("Copied Gold Fundamental Brief to clipboard!");
+      showToast("Copied Gold Intraday Brief!");
     } catch (_err) {
       const ta = document.createElement("textarea");
       ta.value = text;
@@ -1124,44 +1200,31 @@
       ta.select();
       document.execCommand("copy");
       document.body.removeChild(ta);
-      showToast("Copied Gold Fundamental Brief!");
+      showToast("Copied Gold Intraday Brief!");
     }
   }
 
   function exportCsvSnapshot() {
     if (!latestData) {
-      showToast("Wait for initial data sync first.");
+      showToast("Wait for initial sync first.");
       return;
     }
     const g = latestData.goldHeadline || {};
+    const intra = latestData.intraday || {};
     const s = computeEffectiveSummary(latestData);
     const markets = latestData.markets || {};
 
     const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = [
       ["Section", "Item", "Value", "Delta/Change", "Score", "WeightPct", "Contribution", "Source"],
-      ["Headline", "Spot Gold (XAU/USD)", g.spotPrice ?? "", `${fmtSigned(g.spotChangePct, 2, "", "%")}`, s.compositeScore ?? "", "100", s.compositeScore ?? "", g.spotSource ?? ""],
-      ["Headline", "COMEX Futures (GC=F)", g.futuresPrice ?? "", `${fmtSigned(g.futuresChangePct, 2, "", "%")}`, "", "", "", "Yahoo Finance"],
-      ["Headline", "Silver Spot (XAG/USD)", g.silverPrice ?? "", `GSR ${g.goldSilverRatio ?? ""}`, "", "", "", g.spotSource ?? ""],
+      ["Headline", "Spot Gold (XAU/USD)", g.spotPrice ?? "", fmtSigned(g.spotChangePct, 2, "", "%"), intra.pulseScore ?? "", "", "", g.spotSource ?? ""],
+      ["Headline", "Intraday Pulse (1m)", intra.pulseBias ?? "", (intra.divergence || {}).status ?? "", intra.pulseScore ?? "", "100", "", "Intermarket 1m"],
+      ["Headline", "Macro Backdrop (8p)", s.compositeBias ?? "", "", s.compositeScore ?? "", "100", s.compositeScore ?? "", "8 Pillars"],
       ...(s.signals || []).map((sig) => [
-        "Pillar",
-        sig.name,
-        sig.value,
-        sig.delta,
-        sig.score,
-        sig.weightPct,
-        sig.contribution,
-        sig.source,
+        "Pillar", sig.name, sig.value, sig.delta, sig.score, sig.weightPct, sig.contribution, sig.source,
       ]),
       ...Object.entries(markets).map(([sym, q]) => [
-        "Market",
-        `${q.label || sym} (${sym})`,
-        q.price ?? "",
-        fmtSigned(q.changePct, 2, "", "%"),
-        "",
-        "",
-        "",
-        q.source || "Yahoo Finance",
+        "Market", `${q.label || sym} (${sym})`, q.price ?? "", fmtSigned(q.changePct, 2, "", "%"), "", "", "", q.source || "Yahoo Finance",
       ]),
     ];
 
@@ -1169,9 +1232,8 @@
     const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
     a.href = url;
-    a.download = `gold-fundamentals-${stamp}.csv`;
+    a.download = `gold-terminal-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1179,23 +1241,11 @@
     showToast("Downloaded CSV snapshot!");
   }
 
-  // ---- Mobile Section Filtering ----
-  function applyMobileSection(section) {
-    activeMobileSection = section;
-    el.mobileTabs.querySelectorAll(".mob-tab").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-section") === section);
-    });
-    document.querySelectorAll(".dash-section").forEach((sec) => {
-      const grp = sec.getAttribute("data-section-group");
-      const hide = section !== "all" && grp !== section;
-      sec.classList.toggle("section-hidden-mobile", hide);
-    });
-  }
-
-  // ---- Live Fetch & 1-Minute Sync Timer ----
-  function setStatus(mode, text) {
+  // ---- Live Sync ----
+  function setStatus(mode, text, metaText) {
     el.statusDot.className = `dot ${mode}`;
     el.statusText.textContent = text;
+    if (metaText !== undefined) el.statusMeta.textContent = metaText;
   }
 
   async function refreshDashboard(force = true) {
@@ -1205,58 +1255,34 @@
     setStatus("syncing", "SYNCING");
 
     try {
-      const url = force ? "/api/dashboard?force=1" : "/api/dashboard";
-      const resp = await fetch(url, { cache: "no-store" });
+      const resp = await fetch(force ? "/api/dashboard?force=1" : "/api/dashboard", { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       latestData = data;
 
       renderGoldHeadline(data);
-      renderSummary(data);
+      renderIntradayAndSummary(data);
       renderCalendar(data);
+      renderNews(data);
+      renderCrossAssets(data);
+      renderMacro(data);
+      renderCot(data);
       renderWeightSliders(data);
       if (!simInitialized) {
         syncSimStateFromLive(data);
       } else {
         updateSimulatorOutput();
       }
-      renderCrossAssets(data);
-      renderMacro(data);
-      renderCot(data);
-      renderNews(data);
       renderErrors(data);
       evaluateAlerts(data);
 
       const dtObj = data.timestampUtc ? new Date(data.timestampUtc) : new Date();
-      el.lastUpdated.textContent = dtObj.toLocaleTimeString();
-      el.fetchLatency.textContent = `${data.fetchDurationMs ?? "—"} ms`;
-
-      const effSummary = computeEffectiveSummary(data);
-      const coverage = effSummary.coverageCount || 0;
-      setStatus(coverage > 0 ? "live" : "error", coverage > 0 ? "LIVE · 1M SYNC" : "NO FEEDS");
-
-      syncHistory.unshift({
-        time: dtObj.toLocaleTimeString(),
-        spot: (data.goldHeadline || {}).spotPrice,
-        score: effSummary.compositeScore,
-        latency: data.fetchDurationMs,
-      });
-      if (syncHistory.length > 8) syncHistory.pop();
-      el.syncCountTag.textContent = `${syncHistory.length} tick${syncHistory.length === 1 ? "" : "s"}`;
-      el.syncLogList.innerHTML = syncHistory
-        .map(
-          (tick) => `
-          <div class="sync-tick">
-            <span class="sync-tick-time">${escapeHtml(tick.time)}</span>
-            <span class="sync-tick-vals">${fmtNum(tick.spot, 2, "$")} · <span class="${signClass(tick.score)}">${fmtSigned(tick.score, 1)}</span></span>
-            <span class="sync-tick-time">${escapeHtml(tick.latency ?? "—")} ms</span>
-          </div>
-        `
-        )
-        .join("");
+      const timeShort = dtObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const latency = data.fetchDurationMs != null ? `${data.fetchDurationMs}ms` : "";
+      const coverage = ((data.summary || {}).coverageCount) || 0;
+      setStatus(coverage > 0 ? "live" : "error", coverage > 0 ? "LIVE" : "NO FEEDS", `${timeShort} · ${latency}`);
     } catch (err) {
-      setStatus("error", "OFFLINE / ERROR");
-      el.summaryNarrative.textContent = `Could not reach local dashboard backend (${err.message}).`;
+      setStatus("error", "OFFLINE", err.message);
     } finally {
       isFetching = false;
       el.refreshNowBtn.disabled = false;
@@ -1273,14 +1299,14 @@
 
   function updateCountdownUi() {
     const secs = getSecondsLeft();
-    el.countdownText.textContent = autoEnabled ? `${secs}s` : "Paused";
-    const pct = autoEnabled ? (secs / AUTO_REFRESH_SECONDS) * 100 : 0;
-    el.countdownBar.style.width = `${pct}%`;
+    el.countdownText.textContent = autoEnabled ? `${secs}s` : "Off";
+    el.countdownBar.style.width = `${autoEnabled ? (secs / AUTO_REFRESH_SECONDS) * 100 : 0}%`;
   }
 
   function startCountdown() {
     if (timerId) clearInterval(timerId);
     timerId = setInterval(() => {
+      updateSessionClock();
       updateNextCatalystCountdown();
       if (!autoEnabled || isFetching) return;
       const secs = getSecondsLeft();
@@ -1301,34 +1327,40 @@
       autoEnabled = true;
       nextSyncAt = Date.now() + pausedRemainingSeconds * 1000;
     }
-    el.toggleAutoBtn.textContent = autoEnabled ? "Pause Auto" : "Resume Auto";
+    el.toggleAutoBtn.textContent = autoEnabled ? "Pause" : "Resume";
     updateCountdownUi();
   });
 
   el.refreshNowBtn.addEventListener("click", () => refreshDashboard(true));
   el.copyBriefBtn.addEventListener("click", copyDailyBrief);
   el.exportCsvBtn.addEventListener("click", exportCsvSnapshot);
-
   el.themeToggleBtn.addEventListener("click", () => {
-    const isLight = document.documentElement.getAttribute("data-theme") === "light";
-    applyTheme(isLight ? "dark" : "light");
+    applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
+  });
+  el.dismissAlertBtn.addEventListener("click", () => el.alertBanner.classList.add("hidden"));
+
+  el.topCatalystBtn.addEventListener("click", () => {
+    setWorkspaceTab("calendar");
+    el.workspaceTabs.scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
 
-  el.dismissAlertBtn.addEventListener("click", () => {
-    el.alertBanner.classList.add("hidden");
-  });
-
-  el.mobileTabs.querySelectorAll(".mob-tab").forEach((btn) => {
-    btn.addEventListener("click", () => applyMobileSection(btn.getAttribute("data-section")));
+  el.workspaceTabs.querySelectorAll("[data-ws-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => setWorkspaceTab(btn.getAttribute("data-ws-tab")));
   });
 
   el.calFilterGroup.querySelectorAll("[data-cal-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       activeCalFilter = btn.getAttribute("data-cal-filter");
-      el.calFilterGroup.querySelectorAll("[data-cal-filter]").forEach((b) => {
-        b.classList.toggle("active", b === btn);
-      });
+      el.calFilterGroup.querySelectorAll("[data-cal-filter]").forEach((b) => b.classList.toggle("active", b === btn));
       if (latestData) renderCalendar(latestData);
+    });
+  });
+
+  el.newsFilterGroup.querySelectorAll("[data-news-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeNewsFilter = btn.getAttribute("data-news-filter");
+      el.newsFilterGroup.querySelectorAll("[data-news-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+      if (latestData) renderNews(latestData);
     });
   });
 
@@ -1349,11 +1381,11 @@
       customWeights = { ...WEIGHT_PRESETS[key] };
       saveJsonStorage(STORAGE_KEYS.weights, customWeights);
       if (latestData) {
-        renderSummary(latestData);
+        renderIntradayAndSummary(latestData);
         renderWeightSliders(latestData);
         updateSimulatorOutput();
       }
-      showToast(`Applied "${btn.textContent}" weight preset.`);
+      showToast(`Applied "${btn.textContent}" preset.`);
     });
   });
 
@@ -1370,7 +1402,7 @@
         const res = await Notification.requestPermission();
         if (res !== "granted") {
           el.alertBrowserNotifToggle.checked = false;
-          showToast("Browser notification permission was not granted.");
+          showToast("Browser notification permission denied.");
         }
       } else if (Notification.permission === "denied") {
         el.alertBrowserNotifToggle.checked = false;
@@ -1396,18 +1428,11 @@
   });
 
   el.testAlertBtn.addEventListener("click", () => {
-    fireAlert("Test Alert: Gold Fundamental Terminal notifications are working.");
+    fireAlert("Test Alert: Gold Fundamental Terminal alerts are active.");
   });
 
   el.clearAlertsBtn.addEventListener("click", () => {
-    alertConfig = {
-      spotAbove: "",
-      spotBelow: "",
-      scoreAbove: "",
-      scoreBelow: "",
-      sound: true,
-      browserNotif: false,
-    };
+    alertConfig = { spotAbove: "", spotBelow: "", scoreAbove: "", scoreBelow: "", sound: true, browserNotif: false };
     triggeredAlertFlags.clear();
     saveJsonStorage(STORAGE_KEYS.alerts, alertConfig);
     syncAlertsUiFromConfig();
@@ -1423,13 +1448,17 @@
 
   // ---- Init ----
   let savedTheme = "dark";
+  let savedTab = "pillars";
   try {
     savedTheme = window.localStorage.getItem(STORAGE_KEYS.theme) || "dark";
+    savedTab = window.localStorage.getItem(STORAGE_KEYS.wsTab) || "pillars";
   } catch (_err) {
-    savedTheme = "dark";
+    // Ignore
   }
   applyTheme(savedTheme);
+  setWorkspaceTab(savedTab);
   syncAlertsUiFromConfig();
+  updateSessionClock();
   updateCountdownUi();
   startCountdown();
   refreshDashboard(false);
