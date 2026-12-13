@@ -1330,6 +1330,169 @@ def compute_fundamental_summary(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def compute_intraday_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    """Compute fast 1m Intraday Pulse, Gold-vs-DXY/10Y Divergence, and Spot-adjusted Key Levels."""
+    markets: dict[str, Any] = payload.get("markets") or {}
+    gold: dict[str, Any] = payload.get("goldHeadline") or {}
+
+    dxy = markets.get("DX-Y.NYB") or {}
+    tnx = markets.get("^TNX") or {}
+    tip = markets.get("TIP") or {}
+    vix = markets.get("^VIX") or {}
+    spx = markets.get("^GSPC") or {}
+    gld = markets.get("GLD") or {}
+    gdx = markets.get("GDX") or {}
+    gc_fut = markets.get("GC=F") or {}
+
+    dxy_chg = safe_float(dxy.get("changePct"))
+    tnx_chg = safe_float(tnx.get("changePct"))
+    tip_chg = safe_float(tip.get("changePct"))
+    vix_chg = safe_float(vix.get("changePct"))
+    spx_chg = safe_float(spx.get("changePct"))
+    gld_chg = safe_float(gld.get("changePct"))
+    gdx_chg = safe_float(gdx.get("changePct"))
+
+    weighted_parts: list[tuple[float, float]] = []
+    if dxy_chg is not None:
+        weighted_parts.append((_clamp(-dxy_chg * 85.0), 0.35))
+    if tnx_chg is not None:
+        weighted_parts.append((_clamp(-tnx_chg * 38.0), 0.25))
+    if tip_chg is not None:
+        weighted_parts.append((_clamp(tip_chg * 75.0), 0.15))
+    if vix_chg is not None or spx_chg is not None:
+        risk_sc = _clamp((vix_chg or 0.0) * 5.0 - (spx_chg or 0.0) * 30.0)
+        weighted_parts.append((risk_sc, 0.15))
+    if gld_chg is not None or gdx_chg is not None:
+        etf_sc = _clamp((gld_chg or 0.0) * 35.0 + ((gdx_chg or 0.0) - (gld_chg or 0.0)) * 20.0)
+        weighted_parts.append((etf_sc, 0.10))
+
+    total_w = sum(w for _, w in weighted_parts)
+    pulse_score = round(sum(s * w for s, w in weighted_parts) / total_w, 1) if total_w > 0 else 0.0
+    pulse_bias = _bias_label(pulse_score)
+
+    spot_pct = safe_float(gold.get("spotChangePct"))
+    if spot_pct is None:
+        spot_pct = safe_float(gold.get("futuresChangePct"))
+
+    # Divergence detector comparing Gold spot move vs intraday USD & 10Y Yield impulse
+    headwind = (dxy_chg or 0.0) + (tnx_chg or 0.0) * 0.4
+    if spot_pct is None or (dxy_chg is None and tnx_chg is None):
+        divergence = {
+            "status": "Awaiting Live Feed",
+            "tone": "neut",
+            "detail": "Waiting for live XAU, DXY, and US 10Y ticks.",
+        }
+    elif spot_pct >= 0.20 and headwind >= 0.25:
+        divergence = {
+            "status": "Bullish Absorption",
+            "tone": "bull",
+            "detail": "Gold rising despite firmer DXY / yields — active safe-haven or dip-buying bid.",
+        }
+    elif spot_pct <= -0.20 and headwind <= -0.25:
+        divergence = {
+            "status": "Bearish Divergence",
+            "tone": "bear",
+            "detail": "Gold falling despite softer DXY / yields — distribution or profit-taking pressure.",
+        }
+    elif spot_pct >= 0.20 and headwind <= -0.15:
+        divergence = {
+            "status": "Confirmed Rally",
+            "tone": "bull",
+            "detail": "Gold strength confirmed by softer USD and easing Treasury yields.",
+        }
+    elif spot_pct <= -0.20 and headwind >= 0.15:
+        divergence = {
+            "status": "Confirmed Selloff",
+            "tone": "bear",
+            "detail": "Gold weakness confirmed by firmer USD and rising Treasury yields.",
+        }
+    else:
+        divergence = {
+            "status": "Range / Mixed",
+            "tone": "neut",
+            "detail": "Gold and intraday macro drivers (DXY, 10Y) are balanced or pulling opposite ways.",
+        }
+
+    # Spot-adjusted Intraday Range & Classic Pivots (S1 / Pivot / R1)
+    spot_price = safe_float(gold.get("spotPrice"))
+    efp = safe_float(gold.get("efpBasis")) or 0.0
+    fut_high = safe_float(gc_fut.get("dayHigh"))
+    fut_low = safe_float(gc_fut.get("dayLow"))
+    fut_prev = safe_float(gc_fut.get("prevClose"))
+
+    series_vals = [safe_float(pt.get("v")) for pt in (gold.get("series") or [])]
+    clean_vals = [v for v in series_vals if v is not None]
+    if fut_high is None and clean_vals:
+        fut_high = max(clean_vals[-24:])
+    if fut_low is None and clean_vals:
+        fut_low = min(clean_vals[-24:])
+
+    day_high = round(fut_high - efp, 2) if fut_high is not None else None
+    day_low = round(fut_low - efp, 2) if fut_low is not None else None
+    if spot_price is not None:
+        if day_high is not None and spot_price > day_high:
+            day_high = round(spot_price, 2)
+        if day_low is not None and spot_price < day_low:
+            day_low = round(spot_price, 2)
+
+    prev_close = round(fut_prev - efp, 2) if fut_prev is not None else None
+    range_pct = None
+    if spot_price is not None and day_high is not None and day_low is not None and day_high > day_low:
+        range_pct = round(_clamp(((spot_price - day_low) / (day_high - day_low)) * 100.0, 0.0, 100.0), 1)
+
+    pivot = r1 = s1 = None
+    ref_close = prev_close if prev_close is not None else spot_price
+    if day_high is not None and day_low is not None and ref_close is not None:
+        pivot = round((day_high + day_low + ref_close) / 3.0, 2)
+        r1 = round((2.0 * pivot) - day_low, 2)
+        s1 = round((2.0 * pivot) - day_high, 2)
+
+    return {
+        "pulseScore": pulse_score,
+        "pulseBias": pulse_bias,
+        "divergence": divergence,
+        "levels": {
+            "dayHigh": day_high,
+            "dayLow": day_low,
+            "prevClose": prev_close,
+            "rangePct": range_pct,
+            "pivot": pivot,
+            "r1": r1,
+            "s1": s1,
+        },
+        "drivers": [
+            {
+                "id": "dxy",
+                "label": "DXY Dollar",
+                "value": f"{safe_float(dxy.get('price')):.2f}" if safe_float(dxy.get("price")) is not None else "—",
+                "changePct": dxy_chg,
+                "goldEffect": "bear" if (dxy_chg or 0) > 0.1 else ("bull" if (dxy_chg or 0) < -0.1 else "neut"),
+            },
+            {
+                "id": "us10y",
+                "label": "US 10Y Yield",
+                "value": f"{safe_float(tnx.get('price')):.2f}%" if safe_float(tnx.get("price")) is not None else "—",
+                "changePct": tnx_chg,
+                "goldEffect": "bear" if (tnx_chg or 0) > 0.25 else ("bull" if (tnx_chg or 0) < -0.25 else "neut"),
+            },
+            {
+                "id": "vix",
+                "label": "CBOE VIX",
+                "value": f"{safe_float(vix.get('price')):.2f}" if safe_float(vix.get("price")) is not None else "—",
+                "changePct": vix_chg,
+                "goldEffect": "bull" if (vix_chg or 0) > 1.0 else ("bear" if (vix_chg or 0) < -1.0 else "neut"),
+            },
+            {
+                "id": "gld",
+                "label": "GLD / GDX",
+                "value": f"${safe_float(gld.get('price')):.2f}" if safe_float(gld.get("price")) is not None else "—",
+                "changePct": gld_chg,
+                "goldEffect": "bull" if (gld_chg or 0) > 0.15 else ("bear" if (gld_chg or 0) < -0.15 else "neut"),
+            },
+        ],
+    }
+
+
 MARKET_SYMBOLS: list[tuple[str, str, str]] = [
     ("GC=F", "COMEX Gold Futures", "15m"),
     ("SI=F", "Silver Futures", "15m"),
@@ -1577,4 +1740,5 @@ class DashboardDataManager:
             "errors": errors,
         }
         payload["summary"] = compute_fundamental_summary(payload)
+        payload["intraday"] = compute_intraday_snapshot(payload)
         return payload
