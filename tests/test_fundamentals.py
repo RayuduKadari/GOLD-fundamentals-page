@@ -54,6 +54,28 @@ class TestParsersAndSentiment(unittest.TestCase):
         # Exact calendar YoY compares 2026-11 (332.8) vs 2025-11 (320.0) = +4.00%
         self.assertEqual(parsed["yoyPct"], 4.0)
 
+    def test_fetch_yahoo_quote_prefers_previous_close_over_chart_previous_close(self) -> None:
+        mock_resp = {
+            "chart": {
+                "result": [
+                    {
+                        "meta": {
+                            "symbol": "GC=F",
+                            "regularMarketPrice": 3723.3,
+                            "previousClose": 3743.7,
+                            "chartPreviousClose": 3801.8,
+                        },
+                        "timestamp": [1797000000],
+                        "indicators": {"quote": [{"close": [3723.3]}]},
+                    }
+                ]
+            }
+        }
+        with patch.object(fundamentals, "_http_get_json", return_value=mock_resp):
+            q = fundamentals.fetch_yahoo_quote("GC=F", range_str="5d", interval="15m")
+        self.assertEqual(q["prevClose"], 3743.7)
+        self.assertAlmostEqual(q["change"], -20.4, places=2)
+
     def test_parse_economic_calendar_filters_usd_and_classifies_catalysts(self) -> None:
         import datetime as dt
 
