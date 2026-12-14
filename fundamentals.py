@@ -1330,8 +1330,17 @@ def compute_fundamental_summary(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _intraday_bias_label(score: float) -> str:
+    """Strictly 3-state intraday bias: Bullish, Neutral, or Bearish."""
+    if score >= 12:
+        return "Bullish"
+    if score <= -12:
+        return "Bearish"
+    return "Neutral"
+
+
 def compute_intraday_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
-    """Compute fast 1m Intraday Pulse, Gold-vs-DXY/10Y Divergence, and Spot-adjusted Key Levels."""
+    """Compute unified 3-state Intraday Gold Signal, Divergence, and Spot-adjusted Key Levels."""
     markets: dict[str, Any] = payload.get("markets") or {}
     gold: dict[str, Any] = payload.get("goldHeadline") or {}
 
@@ -1344,31 +1353,141 @@ def compute_intraday_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     gdx = markets.get("GDX") or {}
     gc_fut = markets.get("GC=F") or {}
 
+    dxy_price = safe_float(dxy.get("price"))
     dxy_chg = safe_float(dxy.get("changePct"))
+    tnx_price = safe_float(tnx.get("price"))
     tnx_chg = safe_float(tnx.get("changePct"))
+    tip_price = safe_float(tip.get("price"))
     tip_chg = safe_float(tip.get("changePct"))
+    vix_price = safe_float(vix.get("price"))
     vix_chg = safe_float(vix.get("changePct"))
     spx_chg = safe_float(spx.get("changePct"))
+    gld_price = safe_float(gld.get("price"))
     gld_chg = safe_float(gld.get("changePct"))
+    gdx_price = safe_float(gdx.get("price"))
     gdx_chg = safe_float(gdx.get("changePct"))
 
-    weighted_parts: list[tuple[float, float]] = []
+    raw_components: list[dict[str, Any]] = []
     if dxy_chg is not None:
-        weighted_parts.append((_clamp(-dxy_chg * 85.0), 0.35))
+        sc = round(_clamp(-dxy_chg * 85.0), 1)
+        raw_components.append(
+            {
+                "id": "dxy",
+                "name": "US Dollar Index (DXY)",
+                "category": "Currency",
+                "value": f"{dxy_price:.2f}" if dxy_price is not None else "—",
+                "delta": f"{dxy_chg:+.2f}%",
+                "score": sc,
+                "weight": 0.35,
+                "bias": _intraday_bias_label(sc),
+                "source": "Yahoo (DX-Y.NYB)",
+                "freshness": "Live (1m)",
+            }
+        )
     if tnx_chg is not None:
-        weighted_parts.append((_clamp(-tnx_chg * 38.0), 0.25))
+        sc = round(_clamp(-tnx_chg * 38.0), 1)
+        raw_components.append(
+            {
+                "id": "us10y",
+                "name": "US 10Y Treasury Yield",
+                "category": "Rates",
+                "value": f"{tnx_price:.2f}%" if tnx_price is not None else "—",
+                "delta": f"{tnx_chg:+.2f}%",
+                "score": sc,
+                "weight": 0.25,
+                "bias": _intraday_bias_label(sc),
+                "source": "Yahoo (^TNX)",
+                "freshness": "Live (1m)",
+            }
+        )
     if tip_chg is not None:
-        weighted_parts.append((_clamp(tip_chg * 75.0), 0.15))
+        sc = round(_clamp(tip_chg * 75.0), 1)
+        raw_components.append(
+            {
+                "id": "tip",
+                "name": "TIPS Real-Yield Proxy (TIP)",
+                "category": "Real Yields",
+                "value": f"${tip_price:.2f}" if tip_price is not None else "—",
+                "delta": f"{tip_chg:+.2f}%",
+                "score": sc,
+                "weight": 0.15,
+                "bias": _intraday_bias_label(sc),
+                "source": "Yahoo (TIP)",
+                "freshness": "Live (1m)",
+            }
+        )
     if vix_chg is not None or spx_chg is not None:
-        risk_sc = _clamp((vix_chg or 0.0) * 5.0 - (spx_chg or 0.0) * 30.0)
-        weighted_parts.append((risk_sc, 0.15))
+        sc = round(_clamp((vix_chg or 0.0) * 5.0 - (spx_chg or 0.0) * 30.0), 1)
+        raw_components.append(
+            {
+                "id": "risk",
+                "name": "Risk-Off Flow (VIX / SPX)",
+                "category": "Safe Haven",
+                "value": f"VIX {vix_price:.2f}" if vix_price is not None else "—",
+                "delta": f"VIX {vix_chg or 0:+.2f}% | SPX {spx_chg or 0:+.2f}%",
+                "score": sc,
+                "weight": 0.15,
+                "bias": _intraday_bias_label(sc),
+                "source": "Yahoo (^VIX, ^GSPC)",
+                "freshness": "Live (1m)",
+            }
+        )
     if gld_chg is not None or gdx_chg is not None:
-        etf_sc = _clamp((gld_chg or 0.0) * 35.0 + ((gdx_chg or 0.0) - (gld_chg or 0.0)) * 20.0)
-        weighted_parts.append((etf_sc, 0.10))
+        sc = round(_clamp((gld_chg or 0.0) * 35.0 + ((gdx_chg or 0.0) - (gld_chg or 0.0)) * 20.0), 1)
+        raw_components.append(
+            {
+                "id": "etf",
+                "name": "ETF & Miners (GLD / GDX)",
+                "category": "Flows",
+                "value": f"GLD ${gld_price or 0:.2f} | GDX ${gdx_price or 0:.2f}",
+                "delta": f"GLD {gld_chg or 0:+.2f}% | GDX {gdx_chg or 0:+.2f}%",
+                "score": sc,
+                "weight": 0.10,
+                "bias": _intraday_bias_label(sc),
+                "source": "Yahoo (GLD, GDX)",
+                "freshness": "Live (1m)",
+            }
+        )
 
-    total_w = sum(w for _, w in weighted_parts)
-    pulse_score = round(sum(s * w for s, w in weighted_parts) / total_w, 1) if total_w > 0 else 0.0
-    pulse_bias = _bias_label(pulse_score)
+    total_w = sum(c["weight"] for c in raw_components)
+    components: list[dict[str, Any]] = []
+    for c in raw_components:
+        norm_w = (c["weight"] / total_w) if total_w > 0 else 0.0
+        components.append(
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "category": c["category"],
+                "value": c["value"],
+                "delta": c["delta"],
+                "score": c["score"],
+                "weightPct": round(norm_w * 100.0, 1),
+                "contribution": round(c["score"] * norm_w, 1),
+                "bias": c["bias"],
+                "source": c["source"],
+                "freshness": c["freshness"],
+            }
+        )
+
+    pulse_score = (
+        round(sum(c["score"] * c["weight"] for c in raw_components) / total_w, 1)
+        if total_w > 0
+        else 0.0
+    )
+    pulse_bias = _intraday_bias_label(pulse_score)
+    bull_count = sum(1 for c in components if c["bias"] == "Bullish")
+    bear_count = sum(1 for c in components if c["bias"] == "Bearish")
+    neut_count = len(components) - bull_count - bear_count
+
+    top_bull = max((c for c in components if c["score"] > 0), key=lambda x: x["contribution"], default=None)
+    top_bear = min((c for c in components if c["score"] < 0), key=lambda x: x["contribution"], default=None)
+    narrative_parts = [
+        f"Intraday Gold Signal is {pulse_bias.upper()} ({pulse_score:+.1f}/100) across {len(components)} live 1m drivers."
+    ]
+    if top_bull:
+        narrative_parts.append(f"Top tailwind: {top_bull['name'].split(' (')[0]} ({top_bull['score']:+.0f}).")
+    if top_bear:
+        narrative_parts.append(f"Top headwind: {top_bear['name'].split(' (')[0]} ({top_bear['score']:+.0f}).")
 
     spot_pct = safe_float(gold.get("spotChangePct"))
     if spot_pct is None:
@@ -1450,6 +1569,10 @@ def compute_intraday_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "pulseScore": pulse_score,
         "pulseBias": pulse_bias,
+        "signalBias": pulse_bias,
+        "counts": {"bullish": bull_count, "neutral": neut_count, "bearish": bear_count},
+        "narrative": " ".join(narrative_parts),
+        "components": components,
         "divergence": divergence,
         "levels": {
             "dayHigh": day_high,
@@ -1464,28 +1587,28 @@ def compute_intraday_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
             {
                 "id": "dxy",
                 "label": "DXY Dollar",
-                "value": f"{safe_float(dxy.get('price')):.2f}" if safe_float(dxy.get("price")) is not None else "—",
+                "value": f"{dxy_price:.2f}" if dxy_price is not None else "—",
                 "changePct": dxy_chg,
                 "goldEffect": "bear" if (dxy_chg or 0) > 0.1 else ("bull" if (dxy_chg or 0) < -0.1 else "neut"),
             },
             {
                 "id": "us10y",
                 "label": "US 10Y Yield",
-                "value": f"{safe_float(tnx.get('price')):.2f}%" if safe_float(tnx.get("price")) is not None else "—",
+                "value": f"{tnx_price:.2f}%" if tnx_price is not None else "—",
                 "changePct": tnx_chg,
                 "goldEffect": "bear" if (tnx_chg or 0) > 0.25 else ("bull" if (tnx_chg or 0) < -0.25 else "neut"),
             },
             {
                 "id": "vix",
                 "label": "CBOE VIX",
-                "value": f"{safe_float(vix.get('price')):.2f}" if safe_float(vix.get("price")) is not None else "—",
+                "value": f"{vix_price:.2f}" if vix_price is not None else "—",
                 "changePct": vix_chg,
                 "goldEffect": "bull" if (vix_chg or 0) > 1.0 else ("bear" if (vix_chg or 0) < -1.0 else "neut"),
             },
             {
                 "id": "gld",
                 "label": "GLD / GDX",
-                "value": f"${safe_float(gld.get('price')):.2f}" if safe_float(gld.get("price")) is not None else "—",
+                "value": f"${gld_price:.2f}" if gld_price is not None else "—",
                 "changePct": gld_chg,
                 "goldEffect": "bull" if (gld_chg or 0) > 0.15 else ("bear" if (gld_chg or 0) < -0.15 else "neut"),
             },
