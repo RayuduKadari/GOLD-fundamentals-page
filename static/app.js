@@ -2,53 +2,41 @@
   const AUTO_REFRESH_SECONDS = 60;
   const STORAGE_KEYS = {
     theme: "gold_dash_theme_v1",
-    weights: "gold_dash_weights_v1",
+    weights: "gold_dash_intraday_weights_v3",
     alerts: "gold_dash_alerts_v1",
     wsTab: "gold_dash_ws_tab_v2",
   };
 
   const DEFAULT_WEIGHTS = {
-    real_yield: 25,
-    dxy: 20,
-    inflation: 15,
-    yield_curve: 10,
-    risk_sentiment: 10,
-    etf_miners: 8,
-    cot_positioning: 6,
-    news_sentiment: 6,
+    dxy: 35,
+    us10y: 25,
+    tip: 15,
+    risk: 15,
+    etf: 10,
   };
 
   const WEIGHT_PRESETS = {
     default: { ...DEFAULT_WEIGHTS },
-    rates_usd: {
-      real_yield: 35,
-      dxy: 30,
-      inflation: 10,
-      yield_curve: 10,
-      risk_sentiment: 5,
-      etf_miners: 4,
-      cot_positioning: 3,
-      news_sentiment: 3,
+    usd_rates: {
+      dxy: 45,
+      us10y: 35,
+      tip: 10,
+      risk: 5,
+      etf: 5,
     },
-    inflation_haven: {
-      real_yield: 18,
-      dxy: 12,
-      inflation: 28,
-      yield_curve: 6,
-      risk_sentiment: 20,
-      etf_miners: 6,
-      cot_positioning: 5,
-      news_sentiment: 5,
+    safe_haven: {
+      dxy: 20,
+      us10y: 15,
+      tip: 15,
+      risk: 35,
+      etf: 15,
     },
     equal: {
-      real_yield: 12.5,
-      dxy: 12.5,
-      inflation: 12.5,
-      yield_curve: 12.5,
-      risk_sentiment: 12.5,
-      etf_miners: 12.5,
-      cot_positioning: 12.5,
-      news_sentiment: 12.5,
+      dxy: 20,
+      us10y: 20,
+      tip: 20,
+      risk: 20,
+      etf: 20,
     },
   };
 
@@ -78,12 +66,12 @@
   });
 
   let simState = {
-    realYield: 2.0,
-    dxyLevel: 103.0,
     dxyChgPct: 0.0,
-    breakeven: 2.25,
-    vix: 18.0,
-    newsTone: 0.0,
+    tnxChgPct: 0.0,
+    tipChgPct: 0.0,
+    vixChgPct: 0.0,
+    spxChgPct: 0.0,
+    gldChgPct: 0.0,
   };
 
   const el = {
@@ -127,13 +115,12 @@
     efpBasis: document.getElementById("efpBasis"),
     silverPrice: document.getElementById("silverPrice"),
     goldSilverRatio: document.getElementById("goldSilverRatio"),
-    pulseBiasPill: document.getElementById("pulseBiasPill"),
-    pulseScoreVal: document.getElementById("pulseScoreVal"),
-    pulseScoreBar: document.getElementById("pulseScoreBar"),
-    compositeBiasPill: document.getElementById("compositeBiasPill"),
-    macroScoreVal: document.getElementById("macroScoreVal"),
-    macroScoreBar: document.getElementById("macroScoreBar"),
-    macroTallyLine: document.getElementById("macroTallyLine"),
+    unifiedSignalBox: document.getElementById("unifiedSignalBox"),
+    intradayBiasPill: document.getElementById("intradayBiasPill"),
+    intradayScoreVal: document.getElementById("intradayScoreVal"),
+    intradayScoreBar: document.getElementById("intradayScoreBar"),
+    intradayTallyLine: document.getElementById("intradayTallyLine"),
+    intradaySummaryLine: document.getElementById("intradaySummaryLine"),
     divergenceBox: document.getElementById("divergenceBox"),
     divergenceStatus: document.getElementById("divergenceStatus"),
     divergenceDetail: document.getElementById("divergenceDetail"),
@@ -363,64 +350,79 @@
     }
   }
 
-  // ---- Weighted Macro Summary (supports Custom Weights) ----
+  function intradayBiasLabel(score) {
+    if (score >= 12) return "Bullish";
+    if (score <= -12) return "Bearish";
+    return "Neutral";
+  }
+
+  // ---- Unified Intraday Signal (supports Custom Intraday Weights) ----
   function hasCustomWeights() {
     return Object.keys(DEFAULT_WEIGHTS).some(
       (k) => Math.abs((Number(customWeights[k]) ?? DEFAULT_WEIGHTS[k]) - DEFAULT_WEIGHTS[k]) > 0.05
     );
   }
 
-  function computeEffectiveSummary(data) {
-    const base = (data && data.summary) || {};
-    const baseSignals = base.signals || [];
-    if (!baseSignals.length) return base;
+  function computeEffectiveIntraday(data) {
+    const intra = (data && data.intraday) || {};
+    const baseComps = intra.components || [];
+    if (!baseComps.length) {
+      const sc = Number(intra.pulseScore ?? 0);
+      return {
+        score: sc,
+        bias: intradayBiasLabel(sc),
+        counts: intra.counts || { bullish: 0, neutral: 0, bearish: 0 },
+        narrative: intra.narrative || "Waiting for live 1m drivers...",
+        components: [],
+      };
+    }
 
-    const rawWeights = baseSignals.map((s) => {
-      const w = Number(customWeights[s.id]);
-      return Number.isFinite(w) && w >= 0 ? w : Number(s.weightPct) || 0;
+    const rawWeights = baseComps.map((c) => {
+      const w = Number(customWeights[c.id]);
+      return Number.isFinite(w) && w >= 0 ? w : Number(c.weightPct) || 0;
     });
     const totalW = rawWeights.reduce((acc, w) => acc + w, 0);
 
-    const effectiveSignals = baseSignals.map((s, idx) => {
-      const normW = totalW > 0 ? rawWeights[idx] / totalW : 1 / baseSignals.length;
+    const components = baseComps.map((c, idx) => {
+      const normW = totalW > 0 ? rawWeights[idx] / totalW : 1 / baseComps.length;
       const weightPct = Math.round(normW * 1000) / 10;
-      const contribution = Math.round(Number(s.score || 0) * normW * 10) / 10;
-      return { ...s, weightPct, contribution };
+      const contribution = Math.round(Number(c.score || 0) * normW * 10) / 10;
+      return {
+        ...c,
+        bias: intradayBiasLabel(Number(c.score || 0)),
+        weightPct,
+        contribution,
+      };
     });
 
-    const compositeScore =
+    const score =
       totalW > 0
         ? Math.round(
-            effectiveSignals.reduce((acc, s, idx) => acc + Number(s.score || 0) * (rawWeights[idx] / totalW), 0) * 10
+            components.reduce((acc, c, idx) => acc + Number(c.score || 0) * (rawWeights[idx] / totalW), 0) * 10
           ) / 10
         : 0;
-    const compositeBias = biasLabel(compositeScore);
-    const bullish = effectiveSignals.filter((s) => Number(s.score) >= 12).length;
-    const bearish = effectiveSignals.filter((s) => Number(s.score) <= -12).length;
-    const neutral = effectiveSignals.length - bullish - bearish;
+    const bias = intradayBiasLabel(score);
+    const bullish = components.filter((c) => c.bias === "Bullish").length;
+    const bearish = components.filter((c) => c.bias === "Bearish").length;
+    const neutral = components.length - bullish - bearish;
 
-    const topBulls = [...effectiveSignals]
-      .filter((s) => Number(s.score) > 0 && s.weightPct > 0)
-      .sort((a, b) => b.contribution - a.contribution)
-      .slice(0, 2);
-    const topBears = [...effectiveSignals]
-      .filter((s) => Number(s.score) < 0 && s.weightPct > 0)
-      .sort((a, b) => a.contribution - b.contribution)
-      .slice(0, 2);
+    const topBull = [...components]
+      .filter((c) => Number(c.score) > 0 && c.weightPct > 0)
+      .sort((a, b) => b.contribution - a.contribution)[0];
+    const topBear = [...components]
+      .filter((c) => Number(c.score) < 0 && c.weightPct > 0)
+      .sort((a, b) => a.contribution - b.contribution)[0];
 
-    const parts = [
-      `Macro Backdrop: ${fmtSigned(compositeScore, 1)}/100 (${compositeBias}) across ${effectiveSignals.length} pillars.`,
-    ];
-    if (topBulls.length) parts.push("Tailwinds: " + topBulls.map((s) => `${s.name.split(" (")[0]} (${fmtSigned(s.score, 0)})`).join(", ") + ".");
-    if (topBears.length) parts.push("Headwinds: " + topBears.map((s) => `${s.name.split(" (")[0]} (${fmtSigned(s.score, 0)})`).join(", ") + ".");
+    const parts = [`Intraday Signal: ${bias.toUpperCase()} (${fmtSigned(score, 1)}/100)`];
+    if (topBull) parts.push(`Top tailwind: ${topBull.name.split(" (")[0]} (${fmtSigned(topBull.score, 0)})`);
+    if (topBear) parts.push(`Top headwind: ${topBear.name.split(" (")[0]} (${fmtSigned(topBear.score, 0)})`);
 
     return {
-      ...base,
-      compositeScore,
-      compositeBias,
+      score,
+      bias,
       counts: { bullish, neutral, bearish },
-      narrative: parts.join(" "),
-      signals: effectiveSignals,
+      narrative: parts.join(" · "),
+      components,
     };
   }
 
@@ -509,28 +511,21 @@
 
   function renderIntradayAndSummary(data) {
     const intra = data.intraday || {};
-    const summary = computeEffectiveSummary(data);
+    const eff = computeEffectiveIntraday(data);
+    const score = Number(eff.score ?? 0);
+    const bias = eff.bias || "Neutral";
+    const tone = bias === "Bullish" ? "bull" : bias === "Bearish" ? "bear" : "neut";
 
-    // Intraday Pulse
-    const pScore = Number(intra.pulseScore ?? 0);
-    const pBias = intra.pulseBias || biasLabel(pScore);
-    el.pulseBiasPill.textContent = pBias;
-    el.pulseBiasPill.className = `bias-pill ${biasSlug(pBias)}`;
-    el.pulseScoreVal.textContent = fmtSigned(pScore, 1);
-    el.pulseScoreVal.className = `big-score ${pScore >= 12 ? "pos" : pScore <= -12 ? "neg" : "neu"}`;
-    applyCenteredScoreBar(el.pulseScoreBar, pScore);
+    el.unifiedSignalBox.className = `unified-signal-box ${tone}`;
+    el.intradayBiasPill.textContent = bias.toUpperCase();
+    el.intradayBiasPill.className = `bias-pill lg ${biasSlug(bias)}`;
+    el.intradayScoreVal.textContent = fmtSigned(score, 1);
+    el.intradayScoreVal.className = `big-score xl ${score >= 12 ? "pos" : score <= -12 ? "neg" : "neu"}`;
+    applyCenteredScoreBar(el.intradayScoreBar, score);
 
-    // Macro Backdrop
-    const mScore = Number(summary.compositeScore ?? 0);
-    const mBias = summary.compositeBias || "Neutral";
-    el.compositeBiasPill.textContent = mBias;
-    el.compositeBiasPill.className = `bias-pill ${biasSlug(mBias)}`;
-    el.macroScoreVal.textContent = fmtSigned(mScore, 1);
-    el.macroScoreVal.className = `big-score ${mScore >= 12 ? "pos" : mScore <= -12 ? "neg" : "neu"}`;
-    applyCenteredScoreBar(el.macroScoreBar, mScore);
-
-    const counts = summary.counts || {};
-    el.macroTallyLine.textContent = `${counts.bullish ?? 0} Bull · ${counts.neutral ?? 0} Neut · ${counts.bearish ?? 0} Bear`;
+    const counts = eff.counts || {};
+    el.intradayTallyLine.textContent = `${counts.bullish ?? 0} Bullish · ${counts.neutral ?? 0} Neutral · ${counts.bearish ?? 0} Bearish`;
+    el.intradaySummaryLine.textContent = eff.narrative || "Waiting for 1m live drivers...";
     el.customWeightBadge.classList.toggle("hidden", !hasCustomWeights());
 
     // Live Divergence Detector
@@ -557,23 +552,23 @@
       })
       .join("");
 
-    // Tier 2 Pillars Tab
-    const signals = summary.signals || [];
-    el.tabPillarsCount.textContent = String(signals.length);
-    el.summaryNarrative.textContent = summary.narrative || "No summary available.";
-    el.summationChips.innerHTML = signals
+    // Tier 2 Drivers Tab (the 5 live intraday drivers that sum to Intraday Bias)
+    const components = eff.components || [];
+    el.tabPillarsCount.textContent = String(components.length);
+    el.summaryNarrative.textContent = eff.narrative || "No intraday drivers available yet.";
+    el.summationChips.innerHTML = components
       .map((s) => {
         const contrib = Number(s.contribution || 0);
         return `<span class="sum-chip">${escapeHtml(s.name.split(" (")[0])}: <strong class="${signClass(contrib)}">${fmtSigned(contrib, 1)}</strong></span>`;
       })
       .join("");
 
-    if (!signals.length) {
-      el.driversGrid.innerHTML = `<p class="empty-msg">No fundamental drivers available yet.</p>`;
+    if (!components.length) {
+      el.driversGrid.innerHTML = `<p class="empty-msg">No live intraday drivers available yet.</p>`;
       return;
     }
 
-    el.driversGrid.innerHTML = signals
+    el.driversGrid.innerHTML = components
       .map((s) => {
         const sVal = Number(s.score) || 0;
         const contrib = Number(s.contribution || 0);
@@ -585,7 +580,7 @@
           <div class="driver-card">
             <div class="driver-top">
               <div>
-                <div class="driver-cat">${escapeHtml(s.category)}</div>
+                <div class="driver-cat">${escapeHtml(s.category)} · ${escapeHtml(s.bias)}</div>
                 <div class="driver-name">${escapeHtml(s.name)}</div>
               </div>
               <span class="driver-weight">${fmtNum(s.weightPct, 0, "", "%")} (${fmtSigned(contrib, 1)})</span>
@@ -881,13 +876,13 @@
     `;
   }
 
-  // ---- Strategy Lab (Weights, What-If Simulator, Alerts) ----
+  // ---- Strategy Lab (Intraday Weights, What-If Simulator, Alerts) ----
   function renderWeightSliders(data) {
-    const signals = ((data && data.summary) || {}).signals || [];
-    if (!signals.length) return;
-    const totalRaw = signals.reduce((acc, s) => acc + Math.max(0, Number(customWeights[s.id] ?? DEFAULT_WEIGHTS[s.id] ?? 10)), 0);
+    const components = ((data && data.intraday) || {}).components || [];
+    if (!components.length) return;
+    const totalRaw = components.reduce((acc, s) => acc + Math.max(0, Number(customWeights[s.id] ?? DEFAULT_WEIGHTS[s.id] ?? 10)), 0);
 
-    el.weightSlidersList.innerHTML = signals
+    el.weightSlidersList.innerHTML = components
       .map((s) => {
         const raw = Number(customWeights[s.id] ?? DEFAULT_WEIGHTS[s.id] ?? 10);
         const normPct = totalRaw > 0 ? (raw / totalRaw) * 100 : 0;
@@ -918,9 +913,9 @@
   }
 
   function updateWeightLabels(data) {
-    const signals = ((data && data.summary) || {}).signals || [];
-    const totalRaw = signals.reduce((acc, s) => acc + Math.max(0, Number(customWeights[s.id] ?? DEFAULT_WEIGHTS[s.id] ?? 10)), 0);
-    signals.forEach((s) => {
+    const components = ((data && data.intraday) || {}).components || [];
+    const totalRaw = components.reduce((acc, s) => acc + Math.max(0, Number(customWeights[s.id] ?? DEFAULT_WEIGHTS[s.id] ?? 10)), 0);
+    components.forEach((s) => {
       const lbl = document.getElementById(`wval_${s.id}`);
       if (!lbl) return;
       const raw = Number(customWeights[s.id] ?? DEFAULT_WEIGHTS[s.id] ?? 10);
@@ -929,16 +924,14 @@
   }
 
   function syncSimStateFromLive(data) {
-    const macro = (data && data.macro) || {};
     const markets = (data && data.markets) || {};
-    const news = (data && data.news) || {};
     simState = {
-      realYield: Number((macro.REAL10Y || {}).value ?? 2.0),
-      dxyLevel: Number((markets["DX-Y.NYB"] || {}).price ?? 103.0),
       dxyChgPct: Number((markets["DX-Y.NYB"] || {}).changePct ?? 0.0),
-      breakeven: Number((macro.BREAKEVEN10Y || {}).value ?? 2.25),
-      vix: Number((markets["^VIX"] || {}).price ?? 18.0),
-      newsTone: Number(news.averageSentiment ?? 0.0),
+      tnxChgPct: Number((markets["^TNX"] || {}).changePct ?? 0.0),
+      tipChgPct: Number((markets.TIP || {}).changePct ?? 0.0),
+      vixChgPct: Number((markets["^VIX"] || {}).changePct ?? 0.0),
+      spxChgPct: Number((markets["^GSPC"] || {}).changePct ?? 0.0),
+      gldChgPct: Number((markets.GLD || {}).changePct ?? 0.0),
     };
     simInitialized = true;
     renderSimSliders();
@@ -947,12 +940,12 @@
 
   function renderSimSliders() {
     const controls = [
-      { key: "realYield", label: "US 10Y Real Yield (%)", min: -0.5, max: 4.0, step: 0.05, suffix: "%" },
-      { key: "dxyLevel", label: "US Dollar Index (DXY Level)", min: 92, max: 115, step: 0.25, suffix: "" },
       { key: "dxyChgPct", label: "DXY Daily Move (%)", min: -2.0, max: 2.0, step: 0.05, suffix: "%" },
-      { key: "breakeven", label: "10Y Breakeven Inflation (%)", min: 1.5, max: 3.5, step: 0.05, suffix: "%" },
-      { key: "vix", label: "CBOE VIX Volatility", min: 10, max: 45, step: 0.5, suffix: "" },
-      { key: "newsTone", label: "Macro / Geopolitical News Tone", min: -1.5, max: 1.5, step: 0.05, suffix: "" },
+      { key: "tnxChgPct", label: "US 10Y Yield Move (%)", min: -4.0, max: 4.0, step: 0.1, suffix: "%" },
+      { key: "tipChgPct", label: "TIPS ETF Move (%)", min: -1.5, max: 1.5, step: 0.05, suffix: "%" },
+      { key: "vixChgPct", label: "CBOE VIX Move (%)", min: -15.0, max: 15.0, step: 0.5, suffix: "%" },
+      { key: "spxChgPct", label: "S&P 500 Move (%)", min: -3.0, max: 3.0, step: 0.1, suffix: "%" },
+      { key: "gldChgPct", label: "GLD ETF Move (%)", min: -3.0, max: 3.0, step: 0.1, suffix: "%" },
     ];
 
     el.simSlidersList.innerHTML = controls
@@ -962,7 +955,7 @@
           <div class="slider-row">
             <div class="slider-head">
               <span>${escapeHtml(c.label)}</span>
-              <span class="slider-val" id="simval_${c.key}">${val.toFixed(2)}${c.suffix}</span>
+              <span class="slider-val" id="simval_${c.key}">${fmtSigned(val, 2)}${c.suffix}</span>
             </div>
             <input type="range" min="${c.min}" max="${c.max}" step="${c.step}" value="${val}" data-sim-key="${c.key}" data-sim-suffix="${c.suffix}" />
           </div>
@@ -977,7 +970,7 @@
         const val = Number(e.target.value);
         simState[key] = val;
         const lbl = document.getElementById(`simval_${key}`);
-        if (lbl) lbl.textContent = `${val.toFixed(2)}${suffix}`;
+        if (lbl) lbl.textContent = `${fmtSigned(val, 2)}${suffix}`;
         updateSimulatorOutput();
       });
     });
@@ -985,59 +978,43 @@
 
   function updateSimulatorOutput() {
     if (!latestData) return;
-    const eff = computeEffectiveSummary(latestData);
-    const signals = eff.signals || [];
-    if (!signals.length) return;
+    const eff = computeEffectiveIntraday(latestData);
+    const components = eff.components || [];
+    if (!components.length) return;
 
-    const macro = latestData.macro || {};
     const markets = latestData.markets || {};
-    const tipChg = Number((markets.TIP || {}).changePct || 0);
-    const ryDelta = Number((macro.REAL10Y || {}).delta || 0);
-    const cpiYoy = (macro.CPI_HEADLINE || {}).yoyPct;
-    const vixChg = Number((markets["^VIX"] || {}).changePct || 0);
-    const spxChg = Number((markets["^GSPC"] || {}).changePct || 0);
+    const gdxChg = Number((markets.GDX || {}).changePct || 0);
 
     const simScores = {
-      real_yield: clamp(
-        clamp((1.85 - simState.realYield) * 32.0, -70, 70) +
-          clamp(-ryDelta * 350.0, -40, 40) +
-          clamp(tipChg * 20.0, -25, 25)
-      ),
-      dxy: clamp(clamp(-simState.dxyChgPct * 65.0, -75, 75) + clamp((102.0 - simState.dxyLevel) * 5.0, -35, 35)),
-      inflation:
-        cpiYoy != null
-          ? clamp((clamp((simState.breakeven - 2.15) * 80.0) + clamp((Number(cpiYoy) - 2.3) * 45.0)) / 2)
-          : clamp((simState.breakeven - 2.15) * 80.0),
-      risk_sentiment: clamp(
-        clamp((simState.vix - 17.0) * 5.0, -50, 60) +
-          0.5 * clamp(vixChg * 4.0, -30, 35) +
-          0.5 * clamp(-spxChg * 25.0, -35, 35)
-      ),
-      news_sentiment: clamp(simState.newsTone * 60.0),
+      dxy: clamp(-simState.dxyChgPct * 85.0),
+      us10y: clamp(-simState.tnxChgPct * 38.0),
+      tip: clamp(simState.tipChgPct * 75.0),
+      risk: clamp(simState.vixChgPct * 5.0 - simState.spxChgPct * 30.0),
+      etf: clamp(simState.gldChgPct * 35.0 + (gdxChg - simState.gldChgPct) * 20.0),
     };
 
-    const totalW = signals.reduce((acc, s) => acc + Number(s.weightPct || 0), 0);
-    const simComposite =
+    const totalW = components.reduce((acc, c) => acc + Number(c.weightPct || 0), 0);
+    const simScore =
       totalW > 0
         ? Math.round(
-            signals.reduce((acc, s) => {
-              const sc = simScores[s.id] !== undefined ? simScores[s.id] : Number(s.score || 0);
-              return acc + sc * (Number(s.weightPct || 0) / totalW);
+            components.reduce((acc, c) => {
+              const sc = simScores[c.id] !== undefined ? simScores[c.id] : Number(c.score || 0);
+              return acc + sc * (Number(c.weightPct || 0) / totalW);
             }, 0) * 10
           ) / 10
         : 0;
 
-    const liveScore = Number(eff.compositeScore || 0);
-    const delta = Math.round((simComposite - liveScore) * 10) / 10;
-    const simBias = biasLabel(simComposite);
+    const liveScore = Number(eff.score || 0);
+    const delta = Math.round((simScore - liveScore) * 10) / 10;
+    const simBias = intradayBiasLabel(simScore);
 
     el.simLiveScore.textContent = fmtSigned(liveScore, 1);
     el.simLiveScore.className = signClass(liveScore);
-    el.simResultScore.textContent = fmtSigned(simComposite, 1);
-    el.simResultScore.className = signClass(simComposite);
+    el.simResultScore.textContent = fmtSigned(simScore, 1);
+    el.simResultScore.className = signClass(simScore);
     el.simDeltaScore.textContent = `${fmtSigned(delta, 1)} pts`;
     el.simDeltaScore.className = signClass(delta);
-    el.simBiasPill.textContent = simBias;
+    el.simBiasPill.textContent = simBias.toUpperCase();
     el.simBiasPill.className = `bias-pill ${biasSlug(simBias)}`;
   }
 
@@ -1110,7 +1087,8 @@
 
   function evaluateAlerts(data) {
     const spot = Number((data.goldHeadline || {}).spotPrice);
-    const pulse = Number((data.intraday || {}).pulseScore);
+    const eff = computeEffectiveIntraday(data);
+    const pulse = Number(eff.score);
 
     const rules = [
       {
@@ -1178,7 +1156,7 @@
     const intra = latestData.intraday || {};
     const lv = intra.levels || {};
     const div = intra.divergence || {};
-    const s = computeEffectiveSummary(latestData);
+    const eff = computeEffectiveIntraday(latestData);
     const cal = latestData.calendar || {};
     const nextEv = cal.nextEvent;
 
@@ -1186,8 +1164,9 @@
       `GOLD (XAU/USD) INTRADAY BRIEF — ${el.sessionPill.textContent} · ${new Date(latestData.timestampUtc || Date.now()).toLocaleString()}`,
       `Spot: ${fmtNum(g.spotPrice, 2, "$")} (${fmtSigned(g.spotChange, 2, "$")} / ${fmtSigned(g.spotChangePct, 2, "", "%")}) | Bid/Ask: ${fmtNum(g.bid, 2, "$")} / ${fmtNum(g.ask, 2, "$")}`,
       `Levels: Day ${fmtNum(lv.dayLow, 2, "$")}–${fmtNum(lv.dayHigh, 2, "$")} | S1 ${fmtNum(lv.s1, 2, "$")} · Pivot ${fmtNum(lv.pivot, 2, "$")} · R1 ${fmtNum(lv.r1, 2, "$")}`,
-      `Intraday Pulse: ${fmtSigned(intra.pulseScore, 1)} (${intra.pulseBias}) | Macro Backdrop: ${fmtSigned(s.compositeScore, 1)} (${s.compositeBias})`,
+      `Intraday Signal: ${eff.bias.toUpperCase()} (${fmtSigned(eff.score, 1)}/100)${hasCustomWeights() ? " [Custom Wt]" : ""}`,
       `Alignment: ${div.status} — ${div.detail}`,
+      ...(eff.components || []).map((c) => `  - ${c.name}: ${c.value} (${c.delta}) | ${c.bias} (${fmtSigned(c.score, 0)})`),
       nextEv ? `Next USD Catalyst: ${nextEv.title} (${nextEv.impact}) @ ${new Date(nextEv.timestampUtc).toLocaleString()}` : "",
     ].filter(Boolean);
 
@@ -1213,17 +1192,16 @@
     }
     const g = latestData.goldHeadline || {};
     const intra = latestData.intraday || {};
-    const s = computeEffectiveSummary(latestData);
+    const eff = computeEffectiveIntraday(latestData);
     const markets = latestData.markets || {};
 
     const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = [
       ["Section", "Item", "Value", "Delta/Change", "Score", "WeightPct", "Contribution", "Source"],
-      ["Headline", "Spot Gold (XAU/USD)", g.spotPrice ?? "", fmtSigned(g.spotChangePct, 2, "", "%"), intra.pulseScore ?? "", "", "", g.spotSource ?? ""],
-      ["Headline", "Intraday Pulse (1m)", intra.pulseBias ?? "", (intra.divergence || {}).status ?? "", intra.pulseScore ?? "", "100", "", "Intermarket 1m"],
-      ["Headline", "Macro Backdrop (8p)", s.compositeBias ?? "", "", s.compositeScore ?? "", "100", s.compositeScore ?? "", "8 Pillars"],
-      ...(s.signals || []).map((sig) => [
-        "Pillar", sig.name, sig.value, sig.delta, sig.score, sig.weightPct, sig.contribution, sig.source,
+      ["Headline", "Spot Gold (XAU/USD)", g.spotPrice ?? "", fmtSigned(g.spotChangePct, 2, "", "%"), eff.score ?? "", "", "", g.spotSource ?? ""],
+      ["Headline", "Intraday Gold Signal (1m)", eff.bias ?? "", (intra.divergence || {}).status ?? "", eff.score ?? "", "100", eff.score ?? "", "5 Live 1m Drivers"],
+      ...(eff.components || []).map((sig) => [
+        "Driver", sig.name, sig.value, sig.delta, sig.score, sig.weightPct, sig.contribution, sig.source,
       ]),
       ...Object.entries(markets).map(([sym, q]) => [
         "Market", `${q.label || sym} (${sym})`, q.price ?? "", fmtSigned(q.changePct, 2, "", "%"), "", "", "", q.source || "Yahoo Finance",

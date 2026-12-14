@@ -134,12 +134,12 @@
         </div>
       </article>
 
-      <!-- Right: Dual-Score (Intraday Pulse + Macro Backdrop) + Divergence + 4 Live Drivers -->
+      <!-- Right: Unified 3-State Intraday Gold Signal + Divergence + 4 Live Drivers -->
       <article class="card summary-hero-card">
         <div class="card-header compact">
           <div>
-            <span class="eyebrow">INTRADAY PULSE &amp; MACRO BACKDROP</span>
-            <h2>Live Signal Synthesis</h2>
+            <span class="eyebrow">INTRADAY GOLD SIGNAL (1M)</span>
+            <h2>Intraday Bias</h2>
           </div>
           <div class="header-badges">
             <span id="customWeightBadge" class="custom-badge hidden">Custom Wt</span>
@@ -147,36 +147,22 @@
           </div>
         </div>
 
-        <!-- Dual Score Strip -->
-        <div class="dual-score-grid">
-          <div class="score-tile primary">
-            <div class="score-tile-top">
-              <span class="score-tile-label">INTRADAY PULSE (1M)</span>
-              <span class="bias-pill neutral" id="pulseBiasPill">NEUTRAL</span>
-            </div>
-            <div class="score-tile-val-row">
-              <span class="big-score" id="pulseScoreVal">0.0</span>
-              <div class="score-track">
-                <div class="score-center-mark"></div>
-                <div class="score-fill" id="pulseScoreBar"></div>
-              </div>
-            </div>
-            <div class="score-tile-sub">DXY · US 10Y · TIP · VIX/SPX · GLD/GDX</div>
+        <!-- Unified Single Intraday Signal -->
+        <div class="unified-signal-box neut" id="unifiedSignalBox">
+          <div class="score-tile-top">
+            <span class="score-tile-label">INTRADAY BIAS (5 LIVE DRIVERS)</span>
+            <span class="bias-pill lg neutral" id="intradayBiasPill">NEUTRAL</span>
           </div>
-
-          <div class="score-tile">
-            <div class="score-tile-top">
-              <span class="score-tile-label">MACRO BACKDROP (8P)</span>
-              <span class="bias-pill neutral" id="compositeBiasPill">NEUTRAL</span>
+          <div class="score-tile-val-row">
+            <span class="big-score xl" id="intradayScoreVal">0.0</span>
+            <div class="score-track">
+              <div class="score-center-mark"></div>
+              <div class="score-fill" id="intradayScoreBar"></div>
             </div>
-            <div class="score-tile-val-row">
-              <span class="big-score" id="macroScoreVal">0.0</span>
-              <div class="score-track">
-                <div class="score-center-mark"></div>
-                <div class="score-fill" id="macroScoreBar"></div>
-              </div>
-            </div>
-            <div class="score-tile-sub" id="macroTallyLine">0 Bull · 0 Neut · 0 Bear</div>
+          </div>
+          <div class="unified-sub-row">
+            <span class="score-tile-sub" id="intradayTallyLine">0 Bullish · 0 Neutral · 0 Bearish</span>
+            <span class="score-tile-sub" id="intradaySummaryLine">Waiting for 1m live drivers...</span>
           </div>
         </div>
 
@@ -198,7 +184,7 @@
     <section class="workspace-card card">
       <div class="workspace-tabs" id="workspaceTabs" role="tablist">
         <button class="ws-tab active" data-ws-tab="pillars" type="button" role="tab">
-          Pillars <span class="tab-count" id="tabPillarsCount">8</span>
+          Drivers <span class="tab-count" id="tabPillarsCount">5</span>
         </button>
         <button class="ws-tab" data-ws-tab="calendar" type="button" role="tab">
           Calendar <span class="tab-count" id="tabCalCount">0</span>
@@ -310,20 +296,20 @@
 
         <div class="lab-panel" id="labPanelWeights">
           <div class="preset-row">
-            <button class="chip-btn" data-weight-preset="default" type="button">Balanced</button>
-            <button class="chip-btn" data-weight-preset="rates_usd" type="button">Rates &amp; USD</button>
-            <button class="chip-btn" data-weight-preset="inflation_haven" type="button">Inflation &amp; Haven</button>
+            <button class="chip-btn" data-weight-preset="default" type="button">Default</button>
+            <button class="chip-btn" data-weight-preset="usd_rates" type="button">USD &amp; Rates</button>
+            <button class="chip-btn" data-weight-preset="safe_haven" type="button">Safe-Haven</button>
             <button class="chip-btn" data-weight-preset="equal" type="button">Equal</button>
           </div>
           <div class="sliders-list two-col-sliders" id="weightSlidersList">
-            <p class="empty-msg">Waiting for live pillars to configure weights...</p>
+            <p class="empty-msg">Waiting for live drivers to configure weights...</p>
           </div>
         </div>
 
         <div class="lab-panel hidden" id="labPanelSimulator">
           <div class="sim-score-banner">
             <div class="sim-metric">
-              <span class="label">Live Macro Score</span>
+              <span class="label">Live Intraday Score</span>
               <strong id="simLiveScore">—</strong>
             </div>
             <div class="sim-arrow">&rarr;</div>

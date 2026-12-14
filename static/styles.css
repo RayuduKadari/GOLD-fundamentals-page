@@ -1416,26 +1416,46 @@ input[type="range"] {
   color: var(--gold);
 }
 
-/* Dual-Score + Divergence + Intraday Drivers */
-.dual-score-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.score-tile {
+/* Unified Intraday Signal + Divergence + Intraday Drivers */
+.unified-signal-box {
   background: var(--bg-elev-2);
   border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 10px 12px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 
-.score-tile.primary {
-  border-color: rgba(240, 185, 11, 0.38);
+.unified-signal-box.bull {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.unified-signal-box.bear {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.unified-signal-box.neut {
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.bias-pill.lg {
+  font-size: 0.82rem;
+  padding: 5px 13px;
+}
+
+.big-score.xl {
+  font-size: 1.85rem;
+  min-width: 74px;
+}
+
+.unified-sub-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .score-tile-top {
