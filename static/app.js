@@ -95,6 +95,8 @@
     statusDot: document.getElementById("statusDot"),
     statusText: document.getElementById("statusText"),
     statusMeta: document.getElementById("statusMeta"),
+    wsPill: document.getElementById("wsPill"),
+    wsText: document.getElementById("wsText"),
     countdownText: document.getElementById("countdownText"),
     countdownBar: document.getElementById("countdownBar"),
     toggleAutoBtn: document.getElementById("toggleAutoBtn"),
@@ -1248,6 +1250,176 @@
     if (metaText !== undefined) el.statusMeta.textContent = metaText;
   }
 
+  // ---- Free Live WebSocket Spot Stream (Kraken PAXG/USD BBO+Trades -> Coinbase PAXG-USD fallback) ----
+  const WS_PROVIDERS = [
+    {
+      name: "Kraken",
+      url: "wss://ws.kraken.com/v2",
+      subscribeMsg: () => JSON.stringify({ method: "subscribe", params: { channel: "ticker", symbol: ["PAXG/USD"] } }),
+      parseTick: (msg) => {
+        if (msg.channel !== "ticker" || !Array.isArray(msg.data) || !msg.data.length) return null;
+        const t = msg.data[0];
+        const bid = Number(t.bid);
+        const ask = Number(t.ask);
+        const mid = Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0 ? (bid + ask) / 2 : Number(t.last);
+        if (!Number.isFinite(mid) || mid <= 0) return null;
+        return { price: mid };
+      },
+    },
+    {
+      name: "Coinbase",
+      url: "wss://ws-feed.exchange.coinbase.com",
+      subscribeMsg: () => JSON.stringify({ type: "subscribe", product_ids: ["PAXG-USD"], channels: ["ticker"] }),
+      parseTick: (msg) => {
+        if (msg.type !== "ticker") return null;
+        const bid = Number(msg.best_bid);
+        const ask = Number(msg.best_ask);
+        const price = Number(msg.price) || (Number.isFinite(bid) && Number.isFinite(ask) ? (bid + ask) / 2 : NaN);
+        if (!Number.isFinite(price) || price <= 0) return null;
+        return { price };
+      },
+    },
+  ];
+
+  let wsConn = null;
+  let wsProviderIdx = 0;
+  let wsRetryMs = 2000;
+  let wsReconnectTimer = null;
+  let wsBasis = null;
+  let wsPendingRawPrice = null;
+  let wsRenderTimer = null;
+  let wsFlashTimer = null;
+  let wsLastDisplayedSpot = null;
+  let wsTickCount = 0;
+
+  function setWsUi(connected, text) {
+    if (!el.wsPill || !el.wsText) return;
+    el.wsPill.classList.toggle("connected", connected);
+    el.wsText.textContent = text;
+  }
+
+  function flushWsTick() {
+    wsRenderTimer = null;
+    if (wsPendingRawPrice === null || !latestData || !latestData.goldHeadline) return;
+    const rawPrice = wsPendingRawPrice;
+    wsPendingRawPrice = null;
+
+    const g = latestData.goldHeadline;
+    const anchorSpot = Number(g.spotPrice);
+    if (wsBasis === null) {
+      if (Number.isFinite(anchorSpot) && anchorSpot > 0) {
+        const diff = anchorSpot - rawPrice;
+        wsBasis = Math.abs(diff) <= 150 ? diff : 0;
+      } else {
+        wsBasis = 0;
+      }
+    }
+
+    const liveSpot = Math.round((rawPrice + wsBasis) * 100) / 100;
+    if (!Number.isFinite(liveSpot) || liveSpot <= 0) return;
+
+    const prevDisp = wsLastDisplayedSpot;
+    wsLastDisplayedSpot = liveSpot;
+    g.spotPrice = liveSpot;
+
+    const levels = (latestData.intraday || {}).levels || {};
+    const prevClose = Number(levels.prevClose);
+    if (Number.isFinite(prevClose) && prevClose > 0) {
+      g.spotChange = Math.round((liveSpot - prevClose) * 100) / 100;
+      g.spotChangePct = Math.round(((g.spotChange / prevClose) * 100) * 100) / 100;
+    }
+
+    el.spotPrice.textContent = fmtNum(liveSpot, 2, "$");
+    if (prevDisp !== null && liveSpot !== prevDisp) {
+      el.spotPrice.classList.remove("tick-up", "tick-down");
+      el.spotPrice.classList.add(liveSpot > prevDisp ? "tick-up" : "tick-down");
+      if (wsFlashTimer) clearTimeout(wsFlashTimer);
+      wsFlashTimer = setTimeout(() => el.spotPrice.classList.remove("tick-up", "tick-down"), 350);
+    }
+
+    const cls = signClass(g.spotChange);
+    el.spotChange.className = `spot-change ${cls}`;
+    el.spotChange.textContent =
+      g.spotChange != null ? `${fmtSigned(g.spotChange, 2, "$")} (${fmtSigned(g.spotChangePct, 2, "", "%")})` : "—";
+
+    if (levels.dayHigh != null && liveSpot > levels.dayHigh) levels.dayHigh = liveSpot;
+    if (levels.dayLow != null && liveSpot < levels.dayLow) levels.dayLow = liveSpot;
+    if (levels.dayHigh != null && levels.dayLow != null && levels.dayHigh > levels.dayLow) {
+      const rPct = clamp(((liveSpot - levels.dayLow) / (levels.dayHigh - levels.dayLow)) * 100, 0, 100);
+      levels.rangePct = Math.round(rPct * 10) / 10;
+      el.dayLowVal.textContent = fmtNum(levels.dayLow, 2, "$");
+      el.dayHighVal.textContent = fmtNum(levels.dayHigh, 2, "$");
+      el.rangePctLabel.textContent = `Day Range · ${rPct.toFixed(0)}%`;
+      el.rangeFill.style.width = `${rPct}%`;
+      el.rangeMarker.style.left = `${rPct}%`;
+    }
+
+    wsTickCount += 1;
+    setWsUi(true, `WS · ${WS_PROVIDERS[wsProviderIdx].name} #${wsTickCount}`);
+    evaluateAlerts(latestData);
+  }
+
+  function connectSpotWebSocket() {
+    if (typeof WebSocket === "undefined") {
+      setWsUi(false, "WS: UNSUPPORTED");
+      return;
+    }
+    if (wsReconnectTimer) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+    }
+    if (wsConn && (wsConn.readyState === WebSocket.OPEN || wsConn.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    const provider = WS_PROVIDERS[wsProviderIdx];
+    setWsUi(false, `WS: ${provider.name}...`);
+
+    try {
+      const ws = new WebSocket(provider.url);
+      wsConn = ws;
+
+      ws.addEventListener("open", () => {
+        wsRetryMs = 2000;
+        ws.send(provider.subscribeMsg());
+        setWsUi(true, `WS · ${provider.name}`);
+      });
+
+      ws.addEventListener("message", (evt) => {
+        try {
+          const parsed = JSON.parse(evt.data);
+          const tick = provider.parseTick(parsed);
+          if (!tick) return;
+          wsPendingRawPrice = tick.price;
+          if (!wsRenderTimer) {
+            wsRenderTimer = setTimeout(flushWsTick, 120);
+          }
+        } catch (_err) {
+          // Ignore non-JSON or heartbeat frames
+        }
+      });
+
+      ws.addEventListener("close", () => {
+        if (wsConn !== ws) return;
+        wsConn = null;
+        wsProviderIdx = (wsProviderIdx + 1) % WS_PROVIDERS.length;
+        setWsUi(false, "WS: 1M FALLBACK");
+        wsReconnectTimer = setTimeout(connectSpotWebSocket, wsRetryMs);
+        wsRetryMs = Math.min(30000, wsRetryMs * 2);
+      });
+
+      ws.addEventListener("error", () => {
+        try {
+          ws.close();
+        } catch (_err) {
+          // Ignore
+        }
+      });
+    } catch (_err) {
+      setWsUi(false, "WS: 1M FALLBACK");
+    }
+  }
+
   async function refreshDashboard(force = true) {
     if (isFetching) return;
     isFetching = true;
@@ -1259,6 +1431,8 @@
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       latestData = data;
+      wsBasis = null;
+      wsLastDisplayedSpot = Number((data.goldHeadline || {}).spotPrice) || null;
 
       renderGoldHeadline(data);
       renderIntradayAndSummary(data);
@@ -1275,6 +1449,9 @@
       }
       renderErrors(data);
       evaluateAlerts(data);
+      if (wsPendingRawPrice !== null && !wsRenderTimer) {
+        flushWsTick();
+      }
 
       const dtObj = data.timestampUtc ? new Date(data.timestampUtc) : new Date();
       const timeShort = dtObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -1462,4 +1639,5 @@
   updateCountdownUi();
   startCountdown();
   refreshDashboard(false);
+  connectSpotWebSocket();
 })();

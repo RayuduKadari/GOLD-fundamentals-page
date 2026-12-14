@@ -1265,6 +1265,51 @@ input[type="range"] {
   border-left: 1px solid var(--border);
 }
 
+.ws-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  font-size: 0.71rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.ws-pill.connected {
+  color: var(--bull);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.ws-pill.connected .ws-dot {
+  background: var(--bull);
+  box-shadow: 0 0 7px var(--bull);
+  animation: pulse 1.6s infinite;
+}
+
+.spot-price {
+  transition: color 0.18s ease;
+}
+
+.spot-price.tick-up {
+  color: var(--bull);
+}
+
+.spot-price.tick-down {
+  color: var(--bear);
+}
+
 .btn-sm {
   padding: 7px 11px;
   font-size: 0.78rem;
