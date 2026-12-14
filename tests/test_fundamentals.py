@@ -261,6 +261,10 @@ class TestFundamentalScoring(unittest.TestCase):
         self.assertEqual(intra["levels"]["rangePct"], 75.0)
         self.assertEqual(intra["levels"]["pivot"], 3736.67)
         self.assertEqual(len(intra["drivers"]), 4)
+        self.assertIn(intra["signalBias"], {"Bullish", "Neutral", "Bearish"})
+        self.assertEqual(len(intra["components"]), 5)
+        total_contrib = sum(c["contribution"] for c in intra["components"])
+        self.assertAlmostEqual(total_contrib, intra["pulseScore"], delta=1.0)
 
 
 class TestLocalHttpServer(unittest.TestCase):
