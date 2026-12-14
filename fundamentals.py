@@ -118,9 +118,12 @@ def fetch_yahoo_quote(symbol: str, range_str: str = "5d", interval: str = "15m")
     if price is None and series:
         price = series[-1]["v"]
 
-    prev_close = safe_float(meta.get("chartPreviousClose"))
+    # Prefer 1-day previousClose over chartPreviousClose (which is range-start close on 5d charts)
+    prev_close = safe_float(meta.get("previousClose"))
     if prev_close is None:
-        prev_close = safe_float(meta.get("previousClose"))
+        prev_close = safe_float(meta.get("regularMarketPreviousClose"))
+    if prev_close is None:
+        prev_close = safe_float(meta.get("chartPreviousClose"))
 
     change = None
     change_pct = None
@@ -172,7 +175,7 @@ def fetch_spot_metals() -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
 
-    # Swissquote live institutional XAU/USD BBO quote (also serves as backup if Gold-API fails)
+    # Swissquote live institutional XAU/USD BBO quote (preferred midpoint so Bid <= Spot <= Ask)
     try:
         sq = _http_get_json(
             "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD",
@@ -183,11 +186,10 @@ def fetch_spot_metals() -> dict[str, Any]:
             if profiles:
                 bid = safe_float(profiles[0].get("bid"))
                 ask = safe_float(profiles[0].get("ask"))
-                if xau_price is None and bid is not None and ask is not None:
+                if bid is not None and ask is not None:
                     xau_price = round((bid + ask) / 2.0, 2)
-                    sources.append("Swissquote")
-                elif bid is not None and ask is not None:
-                    sources.append("Swissquote")
+                    if "Swissquote" not in sources:
+                        sources.insert(0, "Swissquote")
     except Exception:  # noqa: BLE001
         pass
 
