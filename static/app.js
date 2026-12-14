@@ -55,7 +55,19 @@
   const alertHistory = [];
   const triggeredAlertFlags = new Set();
 
-  let customWeights = loadJsonStorage(STORAGE_KEYS.weights, { ...DEFAULT_WEIGHTS });
+  function loadCustomWeights() {
+    const raw = loadJsonStorage(STORAGE_KEYS.weights, DEFAULT_WEIGHTS);
+    const clean = { ...DEFAULT_WEIGHTS };
+    Object.keys(DEFAULT_WEIGHTS).forEach((k) => {
+      const val = Number(raw[k]);
+      if (raw[k] !== null && raw[k] !== "" && Number.isFinite(val) && val >= 0) {
+        clean[k] = val;
+      }
+    });
+    return clean;
+  }
+
+  let customWeights = loadCustomWeights();
   let alertConfig = loadJsonStorage(STORAGE_KEYS.alerts, {
     spotAbove: "",
     spotBelow: "",
@@ -1380,6 +1392,11 @@
       ws.addEventListener("close", () => {
         if (wsConn !== ws) return;
         wsConn = null;
+        if (wsRenderTimer) {
+          clearTimeout(wsRenderTimer);
+          wsRenderTimer = null;
+        }
+        wsPendingRawPrice = null;
         wsProviderIdx = (wsProviderIdx + 1) % WS_PROVIDERS.length;
         setWsUi(false, "WS: 1M FALLBACK");
         wsReconnectTimer = setTimeout(connectSpotWebSocket, wsRetryMs);
@@ -1410,6 +1427,7 @@
       const data = await resp.json();
       latestData = data;
       wsBasis = null;
+      wsPendingRawPrice = null;
       wsLastDisplayedSpot = Number((data.goldHeadline || {}).spotPrice) || null;
 
       renderGoldHeadline(data);
