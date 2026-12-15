@@ -311,6 +311,11 @@ class TestLocalHttpServer(unittest.TestCase):
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(health["status"], "ok")
 
+            head_req = urllib.request.Request(f"http://127.0.0.1:{port}/api/health", method="HEAD")
+            with opener.open(head_req, timeout=3) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.read(), b"")
+
             with opener.open(f"http://127.0.0.1:{port}/", timeout=3) as resp:
                 self.assertEqual(resp.status, 200)
                 html = resp.read().decode("utf-8")
