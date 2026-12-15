@@ -1299,7 +1299,11 @@
     if (wsBasis === null) {
       if (Number.isFinite(anchorSpot) && anchorSpot > 0) {
         const diff = anchorSpot - rawPrice;
-        wsBasis = Math.abs(diff) <= 150 ? diff : 0;
+        if (Math.abs(diff) > 150) {
+          setWsUi(false, "WS: BASIS GUARD");
+          return;
+        }
+        wsBasis = diff;
       } else {
         wsBasis = 0;
       }
@@ -1616,6 +1620,16 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && autoEnabled && !isFetching && getSecondsLeft() <= 0) {
       refreshDashboard(true);
+    }
+  });
+
+  window.addEventListener("beforeunload", () => {
+    if (wsConn) {
+      try {
+        wsConn.close();
+      } catch (_err) {
+        // Ignore
+      }
     }
   });
 
