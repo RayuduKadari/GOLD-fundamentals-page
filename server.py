@@ -28,16 +28,23 @@ class GoldDashboardHandler(BaseHTTPRequestHandler):
         # Keep console output clean and readable
         print(f"[{self.log_date_time_string()}] {self.address_string()} - {format % args}")
 
-    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+    def _write_body(self, body: bytes) -> None:
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+    def _send_json(self, status: int, payload: dict[str, Any], head_only: bool = False) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.end_headers()
-        self.wfile.write(body)
+        if not head_only:
+            self._write_body(body)
 
-    def _send_file(self, file_path: Path) -> None:
+    def _send_file(self, file_path: Path, head_only: bool = False) -> None:
         if not file_path.is_file():
             self.send_error(HTTPStatus.NOT_FOUND, "File not found")
             return
@@ -58,31 +65,33 @@ class GoldDashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        self.wfile.write(content)
+        if not head_only:
+            self._write_body(content)
 
-    def do_GET(self) -> None:  # noqa: N802
+    def _handle_read(self, head_only: bool = False) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
 
         if path == "/api/health":
-            self._send_json(HTTPStatus.OK, {"status": "ok", "service": "gold-fundamental-dashboard"})
+            self._send_json(HTTPStatus.OK, {"status": "ok", "service": "gold-fundamental-dashboard"}, head_only=head_only)
             return
 
         if path == "/api/dashboard":
             force = query.get("force", ["0"])[0] in {"1", "true", "yes"}
             try:
                 data = self.data_manager.get_dashboard_data(force_refresh=force)
-                self._send_json(HTTPStatus.OK, data)
+                self._send_json(HTTPStatus.OK, data, head_only=head_only)
             except Exception as exc:  # noqa: BLE001
                 self._send_json(
                     HTTPStatus.INTERNAL_SERVER_ERROR,
                     {"error": f"Failed to collect dashboard data: {exc}"},
+                    head_only=head_only,
                 )
             return
 
         if path in {"/", "/index.html"}:
-            self._send_file(STATIC_DIR / "index.html")
+            self._send_file(STATIC_DIR / "index.html", head_only=head_only)
             return
 
         if path.startswith("/static/"):
@@ -91,10 +100,16 @@ class GoldDashboardHandler(BaseHTTPRequestHandler):
             if STATIC_DIR.resolve() not in target.parents and target != STATIC_DIR.resolve():
                 self.send_error(HTTPStatus.FORBIDDEN, "Forbidden")
                 return
-            self._send_file(target)
+            self._send_file(target, head_only=head_only)
             return
 
         self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._handle_read(head_only=False)
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._handle_read(head_only=True)
 
 
 def create_server(host: str = "127.0.0.1", port: int = 8787) -> ThreadingHTTPServer:
